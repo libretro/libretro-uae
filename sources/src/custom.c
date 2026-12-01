@@ -6066,6 +6066,14 @@ static void decide_sprites_3(int hpos, bool quick, bool halfcycle/* = false*/)
 				s->datb[0] &= 0x7fff;
 			}
 
+#ifdef __LIBRETRO__
+			{ extern unsigned int opt_touch_mouse;
+			if (opt_touch_mouse == 1 && (s->data[0] | s->datb[0])) {
+				extern void puae_touch_spr_line(int nr, int x_lores, int line, uae_u16 mask);
+				puae_touch_spr_line(nr, posns[i] >> sprite_buffer_res, vpos, s->data[0] | s->datb[0]);
+			}
+			}
+#endif
 			record_sprite(nr, posns[i], s->data, s->datb, s->ctl);
 
 			/* get left and right sprite edge if brdsprt enabled */
@@ -17182,3 +17190,77 @@ static void SET_LINE_CYCLEBASED(int hpos)
 	decide_line(hpos);
 	decide_fetch_safe(hpos);
 }
+
+#ifdef __LIBRETRO__
+/* Touchscreen mouse (libretro): hotspot of the mouse pointer.
+ * The pointer is sprite 0 plus every sprite touching it (crosshairs are
+ * often built from several sprites); the group is fixed per touch.
+ * Arrow/hand pointers (tip in the top-left corner) -> tip; other shapes
+ * (crosshairs, boxes) -> centre of the drawn pixels. Mode fixed per touch. */
+struct puae_tspr { int x, ymin, ymax; uae_u16 top, uni; uae_u32 frame; };
+static struct puae_tspr puae_ts[MAX_SPRITES];
+static int puae_spr_group = 0;   /* bitmask, 0 = decide */
+static int puae_spr0_mode = -1;  /* -1 = decide, 0 = tip, 1 = centre */
+void puae_touch_sprite0_unlock(void) { puae_spr0_mode = -1; puae_spr_group = 0; }
+void puae_touch_spr_line(int nr, int x_lores, int line, uae_u16 mask)
+{
+	struct puae_tspr *t = &puae_ts[nr & (MAX_SPRITES - 1)];
+	if (t->frame != vsync_counter + 1) {
+		t->frame = vsync_counter + 1;
+		t->x = x_lores; t->ymin = t->ymax = line; t->top = t->uni = mask;
+	} else {
+		if (line < t->ymin) { t->ymin = line; t->top = mask; }
+		if (line > t->ymax) t->ymax = line;
+		t->uni |= mask;
+	}
+}
+static int puae_lead(uae_u16 m) { int n = 0; while (n < 16 && !(m & (0x8000 >> n))) n++; return n; }
+static int puae_trail(uae_u16 m) { int n = 15; while (n >= 0 && !(m & (0x8000 >> n))) n--; return n; }
+static int puae_tspr_live(int i)
+{
+	return puae_ts[i].frame && puae_ts[i].uni && (vsync_counter + 1) - puae_ts[i].frame <= 3;
+}
+int puae_touch_sprite0(int *hx, int *vy)
+{
+	int i, L = 99999, R = -99999, T = 99999, B = -99999, tl = 99999, tr = -99999;
+	if (!puae_tspr_live(0))
+		return 0;
+	if (!puae_spr_group) {
+		struct puae_tspr *z = &puae_ts[0];
+		int zl = z->x + puae_lead(z->uni), zr = z->x + puae_trail(z->uni);
+		puae_spr_group = 1;
+		for (i = 1; i < MAX_SPRITES; i++) {
+			struct puae_tspr *t = &puae_ts[i];
+			int l, r;
+			if (!puae_tspr_live(i)) continue;
+			l = t->x + puae_lead(t->uni); r = t->x + puae_trail(t->uni);
+			if (l <= zr + 2 && r >= zl - 2 && t->ymin <= z->ymax + 2 && t->ymax >= z->ymin - 2)
+				puae_spr_group |= 1 << i;
+		}
+	}
+	for (i = 0; i < MAX_SPRITES; i++) {
+		struct puae_tspr *t = &puae_ts[i];
+		int l, r;
+		if (!(puae_spr_group & (1 << i)) || !puae_tspr_live(i)) continue;
+		l = t->x + puae_lead(t->uni); r = t->x + puae_trail(t->uni);
+		if (l < L) L = l;
+		if (r > R) R = r;
+		if (t->ymax > B) B = t->ymax;
+		if (t->ymin < T) { T = t->ymin; tl = t->x + puae_lead(t->top); tr = t->x + puae_trail(t->top); }
+		else if (t->ymin == T) {
+			if (t->x + puae_lead(t->top) < tl) tl = t->x + puae_lead(t->top);
+			if (t->x + puae_trail(t->top) > tr) tr = t->x + puae_trail(t->top);
+		}
+	}
+	if (puae_spr0_mode < 0)
+		puae_spr0_mode = (tl - L <= 1 && tr < L + (R - L + 1) / 2) ? 0 : 1;
+	if (puae_spr0_mode == 0) {
+		*hx = tl;
+		*vy = T;
+	} else {
+		*hx = (L + R) / 2;
+		*vy = (T + B) / 2;
+	}
+	return 1;
+}
+#endif /* __LIBRETRO__ */
