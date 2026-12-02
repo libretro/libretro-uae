@@ -74,6 +74,8 @@ extern float opt_analogmouse_speed_left;
 extern float opt_analogmouse_speed_right;
 extern unsigned int opt_dpadmouse_speed;
 extern unsigned int opt_physicalmouse;
+extern unsigned int opt_touch_mouse;
+extern int opt_touch_offset;
 extern int opt_joyport_pointer_color;
 extern bool opt_keyboard_pass_through;
 extern char opt_joyport_order[5];
@@ -1728,6 +1730,228 @@ int process_keyboard_pass_through()
    return process;
 }
 
+/* ------------------------------------------------------------------
+ * Touchscreen mouse (core options 'puae_touch_mouse', 'puae_touch_mouse_offset')
+ *
+ * 'direct': the touch position (RETRO_DEVICE_POINTER) is the target for the
+ * Amiga mouse pointer. Most software draws the pointer with hardware sprite 0
+ * (sometimes plus attached/adjacent sprites); its drawn position is reported
+ * by puae_touch_sprite0() and mouse counts are sent until it sits under the
+ * finger. Far jumps are sent at once, the last pixels in damped steps.
+ * If the sprite does not follow the mouse (software pointer, or the pointer
+ * is clamped by the game), that touch falls back to relative movement.
+ * Tap = left click (fired once the pointer has arrived), double tap works,
+ * two-finger tap = right click, long press = left button held (drag).
+ *
+ * 'relative': finger movement moves the mouse 1:1 in Amiga pixels.
+ *
+ * RetroPad/analog/physical mouse input has priority: while it moves the
+ * pointer, touches are ignored until the finger is lifted.
+ * ------------------------------------------------------------------ */
+extern int puae_touch_fb_to_hw(int fx, int fy, int *hx, int *vy);
+extern int puae_touch_sprite0(int *hx, int *vy);
+extern void puae_touch_sprite0_unlock(void);
+
+static struct
+{
+   bool down, moved, hold_l, rel_mode, have_prev;
+   int count_max;
+   unsigned frame0;
+   int fx0, fy0, fx, fy;
+   int pend_l, pend_align, taps, q_l, q_r, bphase;
+   bool bleft;
+   int stale, cool;
+   bool pad_block;
+   int prev_sx, prev_sy, prev_tx, prev_ty;
+} tm;
+static unsigned tm_frame = 0;
+
+static void puae_touch_steer(int fx, int fy, int16_t *mx, int16_t *my, bool fresh)
+{
+   int tx, ty, sx, sy;
+   if (!puae_touch_fb_to_hw(fx, fy, &tx, &ty))
+      return;
+   /* Touchscreens report the centre of the finger's contact patch; the user
+    * aims with the fingertip, which sits up-left of it */
+   tx -= opt_touch_offset;
+   ty -= opt_touch_offset;
+
+   if (opt_touch_mouse == 2)
+      tm.rel_mode = true;
+
+   if (!tm.rel_mode && puae_touch_sprite0(&sx, &sy))
+   {
+      int ex = tx - sx, ey = ty - sy;
+      int dx = 0, dy = 0;
+      bool decide = (tm.cool == 0);
+
+      /* far away: jump the whole way at once, then give the game 2 frames
+       * to move its pointer; close by: damped half steps (no rattling) */
+      if (tm.cool > 0)
+         tm.cool--;
+      else if (abs(ex) > 8 || abs(ey) > 8)
+      {
+         dx = ex; dy = ey;
+         tm.cool = 2;
+      }
+      else
+      {
+         dx = (abs(ex) <= 1) ? 0 : ex / 2;
+         dy = (abs(ey) <= 1) ? 0 : ey / 2;
+         tm.cool = 1;
+      }
+      if (dx > 127) dx = 127;
+      if (dx < -127) dx = -127;
+      if (dy > 127) dy = 127;
+      if (dy < -127) dy = -127;
+
+      /* sprite 0 must follow the mouse, otherwise it is not the pointer
+       * (checked on decision frames only) */
+      if (decide)
+      {
+         if (dx || dy)
+         {
+            if (tm.have_prev && sx == tm.prev_sx && sy == tm.prev_sy)
+               tm.stale++;
+            else
+               tm.stale = 0;
+            if (tm.stale > 8)
+            {
+               tm.rel_mode = true;
+               log_cb(RETRO_LOG_INFO, "Touch: sprite 0 does not follow, trackpad for this touch\n");
+            }
+         }
+         else
+            tm.stale = 0;
+         tm.prev_sx = sx; tm.prev_sy = sy; tm.have_prev = true;
+      }
+
+      *mx += dx;
+      *my += dy;
+      tm.pend_align = (abs(ex) > 1 || abs(ey) > 1);
+   }
+   else
+   {
+      /* trackpad fallback: finger movement 1:1 in Amiga pixels */
+      if (!fresh)
+      {
+         *mx += tx - tm.prev_tx;
+         *my += ty - tm.prev_ty;
+      }
+      tm.pend_align = 0;
+   }
+   tm.prev_tx = tx;
+   tm.prev_ty = ty;
+}
+
+static void puae_touch_mouse(int16_t *mx, int16_t *my, int16_t *ml, int16_t *mr)
+{
+   int pressed, count;
+
+   if (!opt_touch_mouse)
+      return;
+
+   pressed = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED);
+   count   = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_COUNT);
+   tm_frame++;
+
+   /* Gamepad has priority: once the right stick / d-pad mouse moves the
+    * pointer, the touchscreen is ignored until the finger is lifted */
+   if (*mx || *my)
+   {
+      tm.pad_block = true;
+      tm.pend_l = 0; tm.taps = 0; tm.q_l = 0; tm.q_r = 0; tm.hold_l = false;
+   }
+   if (tm.pad_block)
+   {
+      if (!pressed)
+      {
+         tm.pad_block = false;
+         tm.down = false;
+      }
+      return;
+   }
+
+   if (pressed)
+   {
+      int px = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
+      int py = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
+      int fx = (int)((px + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
+      int fy = (int)((py + 0x7fff) * retroh_crop / 0xffff + retroy_crop);
+      bool fresh = false;
+
+      if (!tm.down)
+      {
+         tm.down = true; tm.moved = false; tm.hold_l = false;
+         tm.count_max = 0; tm.frame0 = tm_frame;
+         tm.fx0 = fx; tm.fy0 = fy;
+         tm.stale = 0; tm.have_prev = false;
+         tm.rel_mode = false; /* re-check per touch (edges can stall the pointer) */
+         puae_touch_sprite0_unlock();
+         tm.cool = 0;
+         fresh = true;
+      }
+      if (count > tm.count_max)
+         tm.count_max = count;
+      if (abs(fx - tm.fx0) > 12 || abs(fy - tm.fy0) > 12)
+         tm.moved = true;
+      if (!tm.moved && tm.count_max == 1 && (tm_frame - tm.frame0) > 25)
+         tm.hold_l = true;
+
+      tm.fx = fx; tm.fy = fy;
+      if (tm.count_max < 2)
+         puae_touch_steer(fx, fy, mx, my, fresh);
+   }
+   else if (tm.down)
+   {
+      tm.down = false;
+      if (tm.hold_l)
+         tm.hold_l = false;
+      else if (!tm.moved && (tm_frame - tm.frame0) < 25)
+      {
+         if (tm.count_max >= 2)
+            tm.q_r++;
+         else
+         {
+            tm.taps++;          /* clicks fire once the pointer has arrived */
+            tm.pend_l = 30;
+         }
+      }
+      else if (tm.moved && tm.count_max < 2)
+         tm.pend_l = 20; /* let the pointer finish the drag to the last position */
+   }
+   else if (tm.pend_l)
+   {
+      /* keep steering to the tap position, then click */
+      puae_touch_steer(tm.fx, tm.fy, mx, my, false);
+      tm.pend_l--;
+      if (!tm.pend_align || !tm.pend_l)
+      {
+         tm.pend_l = 0;
+         tm.q_l += tm.taps;
+         tm.taps = 0;
+      }
+   }
+
+   /* click queue: 3 frames pressed, 3 frames released (double clicks work) */
+   if (!tm.bphase && (tm.q_l || tm.q_r))
+   {
+      tm.bleft = tm.q_l > 0;
+      if (tm.bleft) tm.q_l--; else tm.q_r--;
+      tm.bphase = 6;
+   }
+   if (tm.bphase)
+   {
+      if (tm.bphase > 3)
+      {
+         if (tm.bleft) *ml = 1; else *mr = 1;
+      }
+      tm.bphase--;
+   }
+   if (tm.hold_l)
+      *ml = 1;
+}
+
 void retro_poll_event()
 {
    uint8_t i, j;
@@ -2186,6 +2410,10 @@ void retro_poll_event()
          }
       }
    }
+
+   /* Touchscreen mouse */
+   if (!retro_vkbd)
+      puae_touch_mouse(&retro_mouse_x[0], &retro_mouse_y[0], &retro_mouse_l[0], &retro_mouse_r[0]);
 
    /* Ports 1 & 2 */
    for (j = 0; j < 2; j++)

@@ -136,6 +136,8 @@ libretro_graph_alpha_t opt_vkbd_dim_alpha = GRAPH_ALPHA_25;
 bool opt_keyrah_keypad = false;
 bool opt_keyboard_pass_through = false;
 unsigned int opt_physicalmouse = 1;
+unsigned int opt_touch_mouse = 0;
+int opt_touch_offset = 6;
 int opt_joyport_pointer_color = -1;
 unsigned int opt_dpadmouse_speed = 6;
 unsigned int opt_analogmouse = 0;
@@ -2037,6 +2039,40 @@ static void retro_set_core_options()
             { NULL, NULL },
          },
          "enabled"
+      },
+      {
+         "puae_touch_mouse",
+         "Input > Touchscreen Mouse",
+         "Touchscreen Mouse",
+         "Use the touchscreen (pointer input) as the Amiga mouse.\n- 'Direct': the pointer jumps under the finger. Tap = left click, double tap = double click, two-finger tap = right click, long press = drag. Works when the game draws its pointer with hardware sprites (sprite 0 and attached sprites), otherwise falls back to relative movement.\n- 'Relative': finger movement moves the mouse like a trackpad.\nTouches must reach the core as pointer input; with RetroArch overlays set 'input_overlay_pointer_enable = false'.",
+         NULL,
+         "input",
+         {
+            { "disabled", NULL },
+            { "direct", "Direct" },
+            { "relative", "Relative" },
+            { NULL, NULL },
+         },
+         "disabled"
+      },
+      {
+         "puae_touch_mouse_offset",
+         "Input > Touchscreen Mouse Offset",
+         "Touchscreen Mouse Offset",
+         "'Direct' mode: aim this many Amiga pixels up-left of the touch point, so the pointer shows at the fingertip instead of under the finger.",
+         NULL,
+         "input",
+         {
+            { "0", NULL },
+            { "2", NULL },
+            { "4", NULL },
+            { "6", NULL },
+            { "8", NULL },
+            { "10", NULL },
+            { "12", NULL },
+            { NULL, NULL },
+         },
+         "6"
       },
       {
          "puae_physical_keyboard_pass_through",
@@ -4521,6 +4557,18 @@ static void update_variables(void)
    GET_VAR("dpadmouse_speed")
    {
       opt_dpadmouse_speed = atoi(var.value);
+   }
+
+   GET_VAR("touch_mouse")
+   {
+      if      (!strcmp(var.value, "disabled")) opt_touch_mouse = 0;
+      else if (!strcmp(var.value, "direct"))   opt_touch_mouse = 1;
+      else if (!strcmp(var.value, "relative")) opt_touch_mouse = 2;
+   }
+
+   GET_VAR("touch_mouse_offset")
+   {
+      opt_touch_offset = atoi(var.value);
    }
 
    GET_VAR("physicalmouse")
