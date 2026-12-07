@@ -29,7 +29,6 @@
 #include <string.h>
 
 extern char retro_save_directory[RETRO_PATH_MAX];
-extern char retro_temp_directory[RETRO_PATH_MAX];
 extern bool retro_disk_set_image_index(unsigned index);
 extern bool retro_disk_set_eject_state(bool ejected);
 extern bool opt_floppy_multidrive;
@@ -188,10 +187,19 @@ bool dc_remove_file(dc_storage* dc, int index)
 
 bool dc_replace_file(dc_storage* dc, int index, const char* filename)
 {
+   bool archive = filename && (strendswith(filename, ".zip")
+         || strendswith(filename, ".7z") || strendswith(filename, ".rp9"));
+   bool playlist_archive = false;
+
    if (dc == NULL)
       return false;
 
    if (index < 0 || index >= dc->count)
+      return false;
+
+   if (filename && strendswith(filename, "m3u"))
+      dc_inspect_m3u(filename, &playlist_archive);
+   if ((archive || playlist_archive) && !retro_prepare_archive_directory())
       return false;
 
    /* "If ptr is a null pointer, no action occurs" */
@@ -223,19 +231,16 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
          dc_reset(dc);
          strlcpy(full_path, (char*)filename, sizeof(full_path));
          display_current_image(full_path, true);
-         return false;
+         return true;
       }
 
       /* ZIP */
-      else if (strendswith(full_path_replace, ".zip")
-            || strendswith(full_path_replace, ".7z")
-            || strendswith(full_path_replace, ".rp9"))
+      else if (archive)
       {
          char zip_basename[RETRO_PATH_MAX] = {0};
          snprintf(zip_basename, sizeof(zip_basename), "%s", path_basename(full_path_replace));
          path_remove_extension(zip_basename);
 
-         path_mkdir(retro_temp_directory);
          if (strendswith(full_path_replace, ".zip") || strendswith(full_path_replace, ".rp9"))
             zip_uncompress(full_path_replace, retro_temp_directory, NULL);
          else if (strendswith(full_path_replace, ".7z"))
@@ -669,12 +674,10 @@ static bool dc_add_m3u_disk(
    /* ZIP */
    if (strendswith(file_path, ".zip") || strendswith(file_path, ".7z"))
    {
-      char lastfile[RETRO_PATH_MAX];
-      char zip_basename[RETRO_PATH_MAX];
-      snprintf(zip_basename, sizeof(zip_basename), "%s", path_basename(file_path));
-      path_remove_extension(zip_basename);
+      char lastfile[RETRO_PATH_MAX] = {0};
 
-      path_mkdir(retro_temp_directory);
+      if (!retro_prepare_archive_directory())
+         return false;
       if (strendswith(file_path, ".zip"))
          zip_uncompress(file_path, retro_temp_directory, lastfile);
       else if (strendswith(file_path, ".7z"))
@@ -682,6 +685,8 @@ static bool dc_add_m3u_disk(
 
       if (!string_is_empty(browsed_file))
          snprintf(lastfile, sizeof(lastfile), "%s", browsed_file);
+      if (!lastfile[0])
+         return false;
       snprintf(file_path, RETRO_PATH_MAX, "%s%s%s", retro_temp_directory, DIR_SEP_STR, lastfile);
    }
 
@@ -697,12 +702,15 @@ static bool dc_add_m3u_disk(
    return false;
 }
 
-unsigned dc_inspect_m3u(const char* m3u_file)
+unsigned dc_inspect_m3u(const char* m3u_file, bool *extracts_archive)
 {
    FILE* fp     = NULL;
    unsigned ret = 0;
    uint8_t type = DC_IMAGE_TYPE_UNKNOWN;
    char buffer[2048];
+
+   if (extracts_archive)
+      *extracts_archive = false;
 
    /* Try to open the file */
    if ((fp = fopen(m3u_file, "r")) == NULL)
@@ -719,6 +727,10 @@ unsigned dc_inspect_m3u(const char* m3u_file)
       /* Ignore comments/tags */
       if (type == DC_IMAGE_TYPE_UNKNOWN || strstartswith(string, COMMENT))
          continue;
+
+      if (extracts_archive && (type == DC_IMAGE_TYPE_ARCHIVE
+            || strstr(string, ".zip#") || strstr(string, ".7z#")))
+         *extracts_archive = true;
 
       ret |= (1 << type);
    }

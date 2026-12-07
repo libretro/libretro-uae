@@ -58,7 +58,10 @@ extern void libretro_do_restart(int argc, TCHAR **argv);
 /* Usual suspects */
 extern char retro_system_directory[RETRO_PATH_MAX];
 extern char retro_save_directory[RETRO_PATH_MAX];
+extern char retro_temp_root[RETRO_PATH_MAX];
 extern char retro_temp_directory[RETRO_PATH_MAX];
+bool retro_prepare_archive_directory(void);
+void retro_release_archive_directory(void);
 extern struct zfile *retro_deserialize_file;
 extern dc_storage *dc;
 extern retro_log_printf_t log_cb;

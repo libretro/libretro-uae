@@ -49,7 +49,6 @@ extern unsigned short int defaulth;
 extern unsigned char width_multiplier;
 
 unsigned short int* pixbuf = NULL;
-extern char retro_temp_directory[RETRO_PATH_MAX];
 
 int retro_thisframe_first_drawn_line;
 int retro_thisframe_last_drawn_line;
@@ -1778,7 +1777,7 @@ int remove_recurse(const char *path)
 {
    char filename[RETRO_PATH_MAX];
    int ret   = 0;
-   RDIR *dir = retro_opendir(path);
+   RDIR *dir = retro_opendir_include_hidden(path, true);
    if (dir == NULL)
       return -1;
 
@@ -1786,7 +1785,7 @@ int remove_recurse(const char *path)
    {
       const char *name = retro_dirent_get_name(dir);
 
-      if (name[0] == '.')
+      if (!strcmp(name, ".") || !strcmp(name, ".."))
          continue;
 
       snprintf(filename, sizeof(filename), "%s%s%s", path, DIR_SEP_STR, name);
@@ -1804,11 +1803,7 @@ int remove_recurse(const char *path)
 
    retro_closedir(dir);
 
-   /* Leave the root directory for RAM disk usage */
-   if (strcmp(retro_temp_directory, path))
-      retro_rmdir(path);
-
-   return ret;
+   return retro_rmdir(path);
 }
 
 int fcopy(const char *src, const char *dst)
@@ -1854,6 +1849,73 @@ close:
       printf("fcopy: %s -> %s = %d\n", src, dst, ret);
 #endif
    return ret;
+}
+
+bool copy_archive_file(const char *src, const char *dst)
+{
+   char buffer[1024];
+   char parent[RETRO_PATH_MAX];
+   RFILE *source;
+   RFILE *target;
+   int64_t count;
+   bool success;
+
+   strlcpy(parent, dst, sizeof(parent));
+   path_basedir(parent);
+   if (!path_mkdir(parent))
+      return false;
+
+   source = filestream_open(src, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   if (!source)
+      return false;
+   target = filestream_open(dst, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   if (!target)
+   {
+      filestream_close(source);
+      return false;
+   }
+
+   while ((count = filestream_read(source, buffer, sizeof(buffer))) > 0)
+      if (filestream_write(target, buffer, count) != count)
+         break;
+   success = filestream_close(target) == 0 && count == 0;
+   filestream_close(source);
+   if (!success)
+      filestream_delete(dst);
+   return success;
+}
+
+bool copy_archive_tree(const char *src, const char *dst)
+{
+   RDIR *dir;
+   bool success = true;
+
+   if (!path_mkdir(dst) || !(dir = retro_opendir_include_hidden(src, true)))
+      return false;
+
+   while (success && retro_readdir(dir))
+   {
+      char from[RETRO_PATH_MAX];
+      char to[RETRO_PATH_MAX];
+      const char *name = retro_dirent_get_name(dir);
+      int from_len;
+      int to_len;
+
+      if (!strcmp(name, ".") || !strcmp(name, ".."))
+         continue;
+      from_len = snprintf(from, sizeof(from), "%s" DIR_SEP_STR "%s", src, name);
+      to_len = snprintf(to, sizeof(to), "%s" DIR_SEP_STR "%s", dst, name);
+      if (from_len < 0 || (size_t)from_len >= sizeof(from)
+            || to_len < 0 || (size_t)to_len >= sizeof(to))
+         success = false;
+      else if (path_is_directory(from))
+         success = copy_archive_tree(from, to);
+      else if (!path_is_valid(to))
+         success = copy_archive_file(from, to);
+   }
+
+   retro_closedir(dir);
+   return success;
 }
 
 int fcmp(const char *src, const char *dst)

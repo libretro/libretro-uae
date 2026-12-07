@@ -3280,7 +3280,7 @@ int disk_setwriteprotect (struct uae_prefs *p, int num, const TCHAR *fname_in, b
 
 #ifdef __LIBRETRO__
 	diskfile_readonly (name2, false);
-	if (string_starts_with(outfname, retro_temp_directory))
+	if (retro_temp_directory[0] && string_starts_with(outfname, retro_temp_directory))
 		diskfile_readonly (outfname, false);
 	else
 		diskfile_readonly (outfname, (opt_floppy_write_redirect) ? true : p->floppy_read_only);
