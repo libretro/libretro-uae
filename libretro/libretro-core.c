@@ -2,6 +2,7 @@
 #include "libretro-core.h"
 #include "libretro-mapper.h"
 #include "libretro-graph.h"
+#include "vfs/vfs_implementation.h"
 
 #include "retrodep/WHDLoad_files.zip.c"
 #include "retrodep/WHDLoad_prefs.gz.c"
@@ -265,6 +266,7 @@ static bool libretro_supports_option_categories = false;
 #define HAVE_NO_LANGEXTRA
 
 char retro_save_directory[RETRO_PATH_MAX] = {0};
+char retro_temp_root[RETRO_PATH_MAX] = {0};
 char retro_temp_directory[RETRO_PATH_MAX] = {0};
 char retro_system_directory[RETRO_PATH_MAX] = {0};
 char retro_system_data_directory[RETRO_PATH_MAX] = {0};
@@ -698,6 +700,7 @@ static bool is_hdf_rdb(const char *path)
 
 static void retro_set_paths(void)
 {
+   int temp_len;
    const char *system_dir = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_dir) && system_dir)
    {
@@ -739,8 +742,9 @@ static void retro_set_paths(void)
    if (retro_save_directory[strlen(retro_save_directory)-2] == DIR_SEP_CHR)
       retro_save_directory[strlen(retro_save_directory)-2] = '\0';
 
-   /* Temp directory for ZIPs */
-   snprintf(retro_temp_directory, sizeof(retro_temp_directory), "%s%s%s", retro_save_directory, DIR_SEP_STR, "TEMP");
+   temp_len = snprintf(retro_temp_root, sizeof(retro_temp_root), "%s" DIR_SEP_STR "TEMP", retro_save_directory);
+   if (temp_len < 0 || (size_t)temp_len >= sizeof(retro_temp_root))
+      retro_temp_root[0] = '\0';
 
    /* Use system directory for data files such as driveclick and cartridges */
    snprintf(retro_system_data_directory, sizeof(retro_system_data_directory), "%s%s%s",
@@ -748,6 +752,56 @@ static void retro_set_paths(void)
    if (!path_is_directory(retro_system_data_directory))
       snprintf(retro_system_data_directory, sizeof(retro_system_data_directory), "%s%s%s",
             retro_system_directory, DIR_SEP_STR, "uae");
+}
+
+bool retro_prepare_archive_directory(void)
+{
+   char path[RETRO_PATH_MAX];
+   unsigned i;
+
+   if (retro_temp_directory[0])
+      return true;
+
+   if (retro_temp_root[0] && path_mkdir(retro_temp_root))
+   {
+      for (i = 0; i < 256; i++)
+      {
+         int result;
+         int len = snprintf(path, sizeof(path), "%s" DIR_SEP_STR "puae-%u", retro_temp_root, i);
+         if (len < 0 || (size_t)len + sizeof(DIR_SEP_STR "TEMP") > sizeof(path))
+            break;
+
+         result = retro_vfs_mkdir_impl(path);
+         if (result == -2)
+            continue;
+         if (result != 0)
+            break;
+
+         /* Directory-based content keeps its original volume name. */
+         strlcpy(path + len, DIR_SEP_STR "TEMP", sizeof(path) - len);
+         if (retro_vfs_mkdir_impl(path) == 0)
+         {
+            strlcpy(retro_temp_directory, path, sizeof(retro_temp_directory));
+            return true;
+         }
+         path[len] = '\0';
+         retro_rmdir(path);
+         break;
+      }
+   }
+
+   log_cb(RETRO_LOG_ERROR, "Unable to create an archive extraction directory.\n");
+   return false;
+}
+
+void retro_release_archive_directory(void)
+{
+   if (retro_temp_directory[0])
+   {
+      *strrchr(retro_temp_directory, DIR_SEP_CHR) = '\0';
+      remove_recurse(retro_temp_directory);
+      retro_temp_directory[0] = '\0';
+   }
 }
 
 static void free_puae_core_options(void)
@@ -4976,9 +5030,8 @@ static bool retro_disk_replace_image_index(unsigned index, const struct retro_ga
    if (dc)
    {
       if (info != NULL)
-         dc_replace_file(dc, index, info->path);
-      else
-         dc_remove_file(dc, index);
+         return dc_replace_file(dc, index, info->path);
+      dc_remove_file(dc, index);
       return true;
    }
 
@@ -5086,10 +5139,6 @@ void retro_init(void)
    if (!environ_cb(RETRO_ENVIRONMENT_GET_PERF_INTERFACE, &perf_cb))
       perf_cb.get_time_usec = NULL;
 
-   /* Clean ZIP temp */
-   if (!string_is_empty(retro_temp_directory) && path_is_directory(retro_temp_directory))
-      remove_recurse(retro_temp_directory);
-
    /* Disk Control interface */
    dc = dc_create();
    unsigned dci_version = 0;
@@ -5137,9 +5186,7 @@ void retro_deinit(void)
    if (save_state_file_size)
       leave_program();
 
-   /* Clean ZIP temp */
-   if (!string_is_empty(retro_temp_directory) && path_is_directory(retro_temp_directory))
-      remove_recurse(retro_temp_directory);
+   retro_release_archive_directory();
 
    /* Clean Disc Control context */
    if (dc)
@@ -5518,7 +5565,7 @@ static void retro_config_boot_hd(void)
 
    int m3u = 0;
    if (strendswith(full_path, "m3u"))
-      m3u = dc_inspect_m3u(full_path);
+      m3u = dc_inspect_m3u(full_path, NULL);
 
    snprintf(label, sizeof(label), "%s", "BootHD");
    snprintf(volume, sizeof(volume), "%s", "DH0");
@@ -6419,7 +6466,8 @@ static bool retro_create_config(void)
          snprintf(zip_basename, sizeof(zip_basename), "%s", path_basename(full_path));
          path_remove_extension(zip_basename);
 
-         path_mkdir(retro_temp_directory);
+         if (!retro_prepare_archive_directory())
+            return false;
          if (strendswith(full_path, ".zip") || strendswith(full_path, ".rp9"))
             zip_uncompress(full_path, retro_temp_directory, NULL);
          else if (strendswith(full_path, ".7z"))
@@ -6530,7 +6578,12 @@ static bool retro_create_config(void)
       /* Inspect M3U */
       unsigned m3u = 0;
       if (strendswith(full_path, "m3u"))
-         m3u = dc_inspect_m3u(full_path);
+      {
+         bool extracts_archive;
+         m3u = dc_inspect_m3u(full_path, &extracts_archive);
+         if (extracts_archive && !retro_prepare_archive_directory())
+            return false;
+      }
 
       /* Floppy disk, hard drive, WHDLoad or playlist */
       if (dc_get_image_type(full_path) == DC_IMAGE_TYPE_FLOPPY
@@ -7400,7 +7453,8 @@ static void retro_reset_hard(void)
     * - config preset models require core options
     * - core option overrides require config presets */
    update_variables();
-   retro_create_config();
+   if (!retro_create_config())
+      return;
    update_variables();
 
    target_cfgfile_load(&currprefs, "", 0, 0);

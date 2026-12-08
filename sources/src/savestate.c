@@ -71,6 +71,7 @@
 
 #ifdef __LIBRETRO__
 #include "libretro-core.h"
+#include "encodings/utf.h"
 extern struct zfile *retro_deserialize_file;
 #endif
 
@@ -300,6 +301,111 @@ static bool state_path_exists(const TCHAR *path, int type)
 	return my_existsfile(path);
 }
 
+#ifdef __LIBRETRO__
+static bool state_archive_relative_valid(const char *relative)
+{
+	while (*relative) {
+		size_t len = strcspn(relative, "/\\");
+		if ((len == 1 && relative[0] == '.') ||
+		    (len == 2 && relative[0] == '.' && relative[1] == '.'))
+			return false;
+		relative += len;
+		if (*relative)
+			relative++;
+	}
+	return true;
+}
+
+static bool state_resolve_archive_utf8(const char *path, int type, char *local)
+{
+	size_t root_len = strlen(retro_temp_root);
+	const char *relative;
+	const char *slot;
+	bool had_extraction = retro_temp_directory[0] != '\0';
+	bool staged = false;
+	bool acquired = false;
+
+	if (!root_len || strncmp(path, retro_temp_root, root_len) || path[root_len] != DIR_SEP_CHR)
+		return false;
+
+	relative = path + root_len;
+	slot = relative + 1;
+	if (!strncmp(slot, "puae-", 5)) {
+		const char *number = slot + 5;
+		const char *leaf = number + strspn(number, "0123456789");
+		const char prefix[] = DIR_SEP_STR "TEMP";
+		size_t prefix_len = sizeof(prefix) - 1;
+
+		if (leaf != number && !strncmp(leaf, prefix, prefix_len)
+			&& (!leaf[prefix_len] || leaf[prefix_len] == DIR_SEP_CHR)) {
+			relative = leaf + prefix_len;
+			staged = true;
+		}
+	}
+
+	/* Legacy states used the shared path. Prefer a real file there. */
+	if (!staged && (!retro_temp_directory[0] || path_is_valid(path)))
+		return false;
+	if (!state_archive_relative_valid(relative))
+		goto missing;
+	if (staged && !retro_prepare_archive_directory())
+		goto missing;
+	acquired = staged && !had_extraction;
+	if (strlcpy(local, retro_temp_directory, MAX_DPATH) >= MAX_DPATH ||
+	    strlcat(local, relative, MAX_DPATH) >= MAX_DPATH)
+		goto missing;
+	if ((*relative || had_extraction) && path_is_valid(local))
+		return true;
+	if (!staged)
+		return false;
+
+	/* The source instance may release appended media after this restore. */
+	if (path_is_valid(path)) {
+		if (type == SAVESTATE_PATH_VDIR && path_is_directory(path)) {
+			if (copy_archive_tree(path, local))
+				return true;
+			if (had_extraction)
+				remove_recurse(local);
+		} else if (type == SAVESTATE_PATH_CD &&
+		           !strendswith(path, ".chd") && !strendswith(path, ".iso")) {
+			char src[RETRO_PATH_MAX];
+			size_t src_len = relative - path;
+			if (src_len < sizeof(src)) {
+				memcpy(src, path, src_len);
+				src[src_len] = '\0';
+				if (copy_archive_tree(src, retro_temp_directory) && path_is_valid(local))
+					return true;
+				retro_remove(local);
+			}
+		} else if (copy_archive_file(path, local))
+			return true;
+	}
+
+missing:
+	/* Never mount another instance's writable scratch file. */
+	if (acquired)
+		retro_release_archive_directory();
+	local[0] = '\0';
+	return staged;
+}
+
+static TCHAR *state_find_archive_path(const TCHAR *path, int type)
+{
+	char local[MAX_DPATH];
+#if defined(_WIN32) && !defined(USE_LIBRETRO_VFS)
+	char *utf8 = local_to_utf8_string_alloc(path);
+	bool resolved = utf8 && state_resolve_archive_utf8(utf8, type, local);
+	free(utf8);
+	if (resolved)
+		return utf8_to_local_string_alloc(local);
+#else
+	if (state_resolve_archive_utf8(path, type, local))
+		return my_strdup(local);
+#endif
+	return NULL;
+}
+#endif
+
 static TCHAR *state_resolve_path(TCHAR *s, int type, bool newmode)
 {
 	TCHAR *newpath;
@@ -307,6 +413,13 @@ static TCHAR *state_resolve_path(TCHAR *s, int type, bool newmode)
 
 	if (s[0] == 0)
 		return s;
+#ifdef __LIBRETRO__
+	newpath = state_find_archive_path(s, type);
+	if (newpath) {
+		xfree(s);
+		return newpath;
+	}
+#endif
 	if (!newmode && state_path_exists(s, type))
 		return s;
 	if (type == SAVESTATE_PATH_HD)
@@ -367,6 +480,14 @@ TCHAR *restore_path_full_func(uae_u8 **dstp)
 	int type = restore_u32_func(dstp);
 	TCHAR *a = restore_string_func(dstp);
 	TCHAR *r = restore_string_func(dstp);
+#ifdef __LIBRETRO__
+	TCHAR *archive_path = state_find_archive_path(a, type);
+	if (archive_path) {
+		xfree(a);
+		xfree(r);
+		return archive_path;
+	}
+#endif
 	if (target_isrelativemode()) {
 		xfree(a);
 		return state_resolve_path(r, type, true);
