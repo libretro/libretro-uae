@@ -23,7 +23,9 @@
 
 extern void reset_drawing(void);
 extern void print_statusbar(void);
-extern unsigned int statusbar_message_timer;
+extern uint8_t statusbar_message_timer;
+extern uint8_t opt_statusbar;
+extern void statusbar_message_show(signed char icon, const char *format, ...);
 extern bool retro_message;
 extern char retro_message_msg[1024];
 extern void set_variable(const char* key, const char* value);
@@ -298,6 +300,7 @@ struct puae_core_option_info
 
 extern unsigned short int retro_bmp[RETRO_BMP_SIZE];
 extern uint8_t pix_bytes;
+extern uint8_t width_multiplier;
 extern unsigned short int retrow;
 extern unsigned short int retroh;
 extern unsigned short int retrow_crop;

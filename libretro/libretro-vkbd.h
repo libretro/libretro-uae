@@ -5,27 +5,27 @@
 
 extern bool retro_vkbd;
 extern bool retro_capslock;
-extern signed char retro_vkbd_ready;
+extern uint8_t retro_vkbd_mode;
 
 extern void print_vkbd(void);
 extern void input_vkbd(void);
 extern void toggle_vkbd(void);
 
-extern unsigned int opt_vkbd_theme;
+extern uint8_t opt_vkbd_mode;
+extern uint8_t opt_vkbd_theme;
 extern libretro_graph_alpha_t opt_vkbd_alpha;
 extern libretro_graph_alpha_t opt_vkbd_dim_alpha;
 
-extern retro_input_state_t input_state_cb;
-extern int vkflag[10];
-extern void statusbar_message_show(signed char icon, const char *format, ...);
+#define VKBD_MODE_FULL   0
+#define VKBD_MODE_BOTTOM 1
+#define VKBD_MODE_TOP    2
 
-#define VKBDX 11
-#define VKBDY 8
-
-#define VKBDX_GAP_POS 0
-#define VKBDY_GAP_POS 1
-#define VKBDX_GAP_PAD 0
-#define VKBDY_GAP_PAD 4
+#define VKBD_THEME_AUTO    0x00
+#define VKBD_THEME_BEIGE   0x01
+#define VKBD_THEME_CD32    0x02
+#define VKBD_THEME_LIGHT   0x04
+#define VKBD_THEME_DARK    0x08
+#define VKBD_THEME_OUTLINE 0x80
 
 #define VKBD_NUMPAD             -2
 #define VKBD_RESET              -3

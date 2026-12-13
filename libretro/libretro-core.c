@@ -2,6 +2,7 @@
 #include "libretro-core.h"
 #include "libretro-mapper.h"
 #include "libretro-graph.h"
+#include "libretro-vkbd.h"
 
 #include "retrodep/WHDLoad_files.zip.c"
 #include "retrodep/WHDLoad_prefs.gz.c"
@@ -128,11 +129,12 @@ bool opt_use_whdload_buttonwait = true;
 uint8_t opt_use_boot_hd = 0;
 bool opt_shared_nvram = false;
 bool opt_cd_startup_delayed_insert = false;
-int opt_statusbar = 0;
-int opt_statusbar_position = 0;
-int opt_statusbar_position_old = 0;
-int opt_statusbar_position_offset = 0;
-unsigned int opt_vkbd_theme = 0;
+uint8_t opt_statusbar = 0;
+int statusbar_position = 0;
+int statusbar_position_old = 0;
+int statusbar_position_offset = 0;
+uint8_t opt_vkbd_mode = 0;
+uint8_t opt_vkbd_theme = 0;
 libretro_graph_alpha_t opt_vkbd_alpha = GRAPH_ALPHA_75;
 libretro_graph_alpha_t opt_vkbd_dim_alpha = GRAPH_ALPHA_25;
 bool opt_keyrah_keypad = false;
@@ -195,11 +197,11 @@ bool request_reset_drawing = false;
 bool request_reset_soft = false;
 bool request_reset_hard = false;
 static unsigned char request_init_custom_timer = 0;
-unsigned char crop_id = 0;
-unsigned char opt_crop_id = 0;
-unsigned char crop_mode_id = 0;
+uint8_t crop_id = 0;
+uint8_t opt_crop_id = 0;
+static uint8_t crop_mode_id = 0;
 static bool crop_delay = true;
-unsigned char width_multiplier = 1;
+uint8_t width_multiplier = 1;
 
 static int opt_vertical_offset = 0;
 static bool opt_vertical_offset_auto = true;
@@ -1617,6 +1619,21 @@ static void retro_set_core_options()
 #endif
       },
       {
+         "puae_vkbd_mode",
+         "OSD > Virtual KBD Mode",
+         "Virtual KBD Mode",
+         "Keyboard location can be moved by pressing D-Pad while holding RetroPad A.",
+         NULL,
+         "osd",
+         {
+            { "full", "Full" },
+            { "bottom", "Bottom" },
+            { "top", "Top" },
+            { NULL, NULL },
+         },
+         "full"
+      },
+      {
          "puae_vkbd_theme",
          "OSD > Virtual KBD Theme",
          "Virtual KBD Theme",
@@ -2195,7 +2212,7 @@ static void retro_set_core_options()
          "puae_mapper_a",
          "RetroPad > A",
          "A",
-         "Unmapped defaults to 2nd fire button.\nVKBD: Toggle transparency. Remapping to non-keyboard keys overrides VKBD function!",
+         "Unmapped defaults to 2nd fire button.\nVKBD: Toggle transparency. Hold+D-Pad: Move location. Remapping to non-keyboard keys overrides VKBD function!",
          NULL,
          "retropad",
          {{ NULL, NULL }},
@@ -2205,7 +2222,7 @@ static void retro_set_core_options()
          "puae_mapper_y",
          "RetroPad > Y",
          "Y",
-         "VKBD: Toggle 'CapsLock'. Remapping to non-keyboard keys overrides VKBD function!",
+         "VKBD: Toggle 'CapsLock'. Long press: Quick mapping. Longer press: Clear mapping. Remapping to non-keyboard keys overrides VKBD function!",
          NULL,
          "retropad",
          {{ NULL, NULL }},
@@ -3050,7 +3067,7 @@ static void retro_set_options_display(void)
 {
    struct retro_core_option_display option_display;
 
-   option_display.visible = (crop_id == CROP_AUTO);
+   option_display.visible = (opt_crop_id == CROP_AUTO);
    option_display.key = "puae_crop_delay";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
@@ -3620,56 +3637,28 @@ static void update_variables(void)
          request_init_custom_timer = 2;
    }
 
-   GET_VAR("statusbar")
+
+   GET_VAR("vkbd_mode")
    {
-      opt_statusbar = 0;
+      uint8_t opt_vkbd_mode_prev = opt_vkbd_mode;
 
-      if (strstr(var.value, "top"))
-      {
-         opt_statusbar |= STATUSBAR_TOP;
-         opt_statusbar_position = -1;
-      }
-      else
-      {
-         opt_statusbar |= STATUSBAR_BOTTOM;
-         opt_statusbar_position = 0;
-      }
+      if      (strstr(var.value, "full"))   opt_vkbd_mode = VKBD_MODE_FULL;
+      else if (strstr(var.value, "bottom")) opt_vkbd_mode = VKBD_MODE_BOTTOM;
+      else if (strstr(var.value, "top"))    opt_vkbd_mode = VKBD_MODE_TOP;
 
-      if (strstr(var.value, "basic"))
-         opt_statusbar |= STATUSBAR_BASIC;
-
-      if (strstr(var.value, "minimal"))
-         opt_statusbar |= STATUSBAR_MINIMAL;
-
-      opt_statusbar_position_old = opt_statusbar_position;
-   }
-
-   GET_VAR("statusbar_startup")
-   {
-      if (!libretro_runloop_active)
-      {
-         if (!strcmp(var.value, "enabled"))
-            retro_statusbar = true;
-         else
-            retro_statusbar = false;
-      }
-   }
-
-   GET_VAR("statusbar_messages")
-   {
-      if (!strcmp(var.value, "enabled"))
-         opt_statusbar |= STATUSBAR_MESSAGES;
+      if (opt_vkbd_mode != opt_vkbd_mode_prev)
+         retro_vkbd_mode = opt_vkbd_mode;
    }
 
    GET_VAR("vkbd_theme")
    {
-      if      (strstr(var.value, "auto"))    opt_vkbd_theme = 0;
-      else if (strstr(var.value, "beige"))   opt_vkbd_theme = 1;
-      else if (strstr(var.value, "cd32"))    opt_vkbd_theme = 2;
-      else if (strstr(var.value, "dark"))    opt_vkbd_theme = 3;
-      else if (strstr(var.value, "light"))   opt_vkbd_theme = 4;
+      if      (strstr(var.value, "auto"))    opt_vkbd_theme = VKBD_THEME_AUTO;
+      else if (strstr(var.value, "beige"))   opt_vkbd_theme = VKBD_THEME_BEIGE;
+      else if (strstr(var.value, "cd32"))    opt_vkbd_theme = VKBD_THEME_CD32;
+      else if (strstr(var.value, "light"))   opt_vkbd_theme = VKBD_THEME_LIGHT;
+      else if (strstr(var.value, "dark"))    opt_vkbd_theme = VKBD_THEME_DARK;
 
-      if      (strstr(var.value, "outline")) opt_vkbd_theme |= 0x80;
+      if      (strstr(var.value, "outline")) opt_vkbd_theme |= VKBD_THEME_OUTLINE;
    }
 
    GET_VAR("vkbd_transparency")
@@ -3688,6 +3677,47 @@ static void update_variables(void)
       else if (!strcmp(var.value, "50%"))  opt_vkbd_dim_alpha = GRAPH_ALPHA_50;
       else if (!strcmp(var.value, "75%"))  opt_vkbd_dim_alpha = GRAPH_ALPHA_75;
       else if (!strcmp(var.value, "100%")) opt_vkbd_dim_alpha = GRAPH_ALPHA_100;
+   }
+
+   GET_VAR("statusbar")
+   {
+      opt_statusbar = 0;
+
+      if (strstr(var.value, "top"))
+      {
+         opt_statusbar |= STATUSBAR_TOP;
+         statusbar_position = -1;
+      }
+      else
+      {
+         opt_statusbar |= STATUSBAR_BOTTOM;
+         statusbar_position = 0;
+      }
+
+      if (strstr(var.value, "basic"))
+         opt_statusbar |= STATUSBAR_BASIC;
+
+      if (strstr(var.value, "minimal"))
+         opt_statusbar |= STATUSBAR_MINIMAL;
+
+      statusbar_position_old = statusbar_position;
+   }
+
+   GET_VAR("statusbar_startup")
+   {
+      if (!libretro_runloop_active)
+      {
+         if (!strcmp(var.value, "enabled"))
+            retro_statusbar = true;
+         else
+            retro_statusbar = false;
+      }
+   }
+
+   GET_VAR("statusbar_messages")
+   {
+      if (!strcmp(var.value, "enabled"))
+         opt_statusbar |= STATUSBAR_MESSAGES;
    }
 
    GET_VAR("chipmem_size")
@@ -4313,17 +4343,20 @@ static void update_variables(void)
 
    GET_VAR("crop")
    {
-      if      (!strcmp(var.value, "disabled")) crop_id = CROP_NONE;
-      else if (!strcmp(var.value, "minimum"))  crop_id = CROP_MINIMUM;
-      else if (!strcmp(var.value, "smaller"))  crop_id = CROP_SMALLER;
-      else if (!strcmp(var.value, "small"))    crop_id = CROP_SMALL;
-      else if (!strcmp(var.value, "medium"))   crop_id = CROP_MEDIUM;
-      else if (!strcmp(var.value, "large"))    crop_id = CROP_LARGE;
-      else if (!strcmp(var.value, "larger"))   crop_id = CROP_LARGER;
-      else if (!strcmp(var.value, "maximum"))  crop_id = CROP_MAXIMUM;
-      else if (!strcmp(var.value, "auto"))     crop_id = CROP_AUTO;
+      uint8_t opt_crop_id_prev = opt_crop_id;
 
-      opt_crop_id = crop_id;
+      if      (!strcmp(var.value, "disabled")) opt_crop_id = CROP_NONE;
+      else if (!strcmp(var.value, "minimum"))  opt_crop_id = CROP_MINIMUM;
+      else if (!strcmp(var.value, "smaller"))  opt_crop_id = CROP_SMALLER;
+      else if (!strcmp(var.value, "small"))    opt_crop_id = CROP_SMALL;
+      else if (!strcmp(var.value, "medium"))   opt_crop_id = CROP_MEDIUM;
+      else if (!strcmp(var.value, "large"))    opt_crop_id = CROP_LARGE;
+      else if (!strcmp(var.value, "larger"))   opt_crop_id = CROP_LARGER;
+      else if (!strcmp(var.value, "maximum"))  opt_crop_id = CROP_MAXIMUM;
+      else if (!strcmp(var.value, "auto"))     opt_crop_id = CROP_AUTO;
+
+      if (opt_crop_id != opt_crop_id_prev)
+         crop_id = opt_crop_id;
    }
 
    GET_VAR("crop_mode")
@@ -8201,24 +8234,24 @@ static bool retro_update_av_info(void)
       change_timing = false;
 
    /* Ensure statusbar stays visible at the bottom */
-   opt_statusbar_position = opt_statusbar_position_old;
+   statusbar_position = statusbar_position_old;
 
    if (!change_timing)
       if (retroh < defaulth)
-         if (opt_statusbar_position >= 0 && (defaulth - retroh) >= opt_statusbar_position)
-            opt_statusbar_position = defaulth - retroh;
+         if (statusbar_position >= 0 && (defaulth - retroh) >= statusbar_position)
+            statusbar_position = defaulth - retroh;
 
    /* Aspect offset for crop mode */
-   opt_statusbar_position_offset = opt_statusbar_position_old - opt_statusbar_position;
+   statusbar_position_offset = statusbar_position_old - statusbar_position;
 
    /* Correction for "impossible" aspect mode */
    if (     crop_id == CROP_AUTO
          && video_config & PUAE_VIDEO_PAL
          && video_config_aspect == PUAE_VIDEO_NTSC)
-      opt_statusbar_position_offset += (PUAE_VIDEO_HEIGHT_PAL - PUAE_VIDEO_HEIGHT_NTSC) / ((video_config_geometry & PUAE_VIDEO_DOUBLELINE) ? 1 : 2);
+      statusbar_position_offset += (PUAE_VIDEO_HEIGHT_PAL - PUAE_VIDEO_HEIGHT_NTSC) / ((video_config_geometry & PUAE_VIDEO_DOUBLELINE) ? 1 : 2);
 
 #if 0
-   printf("statusbar:%3d old:%3d offset:%3d, defaulth:%d retroh:%d\n", opt_statusbar_position, opt_statusbar_position_old, opt_statusbar_position_offset, defaulth, retroh);
+   printf("statusbar:%3d old:%3d offset:%3d, defaulth:%d retroh:%d\n", statusbar_position, statusbar_position_old, statusbar_position_offset, defaulth, retroh);
 #endif
 
    /* Horizontal width hack forcing */
@@ -8402,19 +8435,19 @@ static bool retro_update_av_info(void)
       new_av_info.geometry.aspect_ratio = retro_get_aspect_ratio(retrow_crop, retroh_crop, false);
 
       /* Ensure statusbar stays visible at the bottom */
-      int statusbar_position_offset = retroh - retroh_crop - retroy_crop - opt_statusbar_position_offset;
-      if (opt_statusbar_position >= 0)
+      int position_offset = retroh - retroh_crop - retroy_crop - statusbar_position_offset;
+      if (statusbar_position >= 0)
       {
-         opt_statusbar_position = statusbar_position_offset;
+         statusbar_position = position_offset;
 
-         if (opt_statusbar_position < 0)
-            opt_statusbar_position = 0;
+         if (statusbar_position < 0)
+            statusbar_position = 0;
       }
-      else
-         opt_statusbar_position = -retroy_crop + 1;
+      else if (retroy_crop)
+         statusbar_position = -(retroy_crop - 1);
 
 #if 0
-      printf("ztatusbar:%3d old:%3d offset:%3d, defaulth:%d retroz:%d\n", opt_statusbar_position, opt_statusbar_position_old, opt_statusbar_position_offset, defaulth, retroh_crop);
+      printf("ztatusbar:%3d old:%3d offset:%3d, defaulth:%d retroh:%d retroy:%d\n", statusbar_position, statusbar_position_old, statusbar_position_offset, defaulth, retroh_crop, retroy_crop);
 #endif
    }
 
