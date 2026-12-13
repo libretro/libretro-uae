@@ -29,6 +29,7 @@ Based on WinUAE 5.3.1, git commit `51b7be351f359dc97f967f051da390283bc4b409`
 |-----------------|-------------------------------|
 | B / Enter       | Keypress                      |
 | A               | Toggle transparency           |
+| A + D-Pad       | Move location                 |
 | Y (Short)       | Toggle CapsLock               |
 | Y (Long)        | Quick map button              |
 | Y (Very long)   | Quick clear button            |

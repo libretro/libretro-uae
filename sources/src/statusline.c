@@ -18,8 +18,7 @@
 #ifdef __LIBRETRO__
 #include "libretro-core.h"
 extern bool retro_statusbar;
-extern int opt_statusbar;
-extern int opt_statusbar_position;
+extern int statusbar_position;
 static int num_multip = 1;
 #endif
 
@@ -36,7 +35,7 @@ void statusline_getpos(int monid, int *x, int *y, int width, int height)
 #ifdef __LIBRETRO__
 	total_height = TD_TOTAL_HEIGHT * ((video_config & PUAE_VIDEO_QUADLINE) ? 2 : 1);
 	currprefs.osd_pos.x = 0;
-	currprefs.osd_pos.y = (opt_statusbar_position == -1) ? 30000 : opt_statusbar_position; /* Have to fake -1 to get -0 as top position */
+	currprefs.osd_pos.y = (statusbar_position == -1) ? 30000 : statusbar_position; /* Have to fake -1 to get -0 as top position */
 #endif
 	if (currprefs.osd_pos.x >= 20000) {
 		if (currprefs.osd_pos.x >= 30000)

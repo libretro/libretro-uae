@@ -38,6 +38,7 @@ int jflag[MAX_JPORTS][16] = {0};
 int kjflag[NORMAL_JPORTS][16] = {0};
 int mflag[NORMAL_JPORTS][16] = {0};
 int aflag[NORMAL_JPORTS][16] = {0};
+extern int vkflag[10];
 static int mapper_flag[RETRO_DEVICES][16] = {0};
 static unsigned int mouse_speed[NORMAL_JPORTS] = {0};
 int arcadia_pad_enabled[NORMAL_JPORTS] = {0};
@@ -46,7 +47,6 @@ extern bool request_update_av_info;
 extern bool request_reset_soft;
 extern bool retro_statusbar;
 extern long vkbd_mapping_active;
-extern unsigned char width_multiplier;
 
 uint8_t retro_mouse_discard = 0;
 unsigned retro_key_state[RETROK_LAST] = {0};
@@ -64,10 +64,8 @@ extern float retro_refresh;
 /* Core options */
 extern unsigned short int video_config_aspect;
 extern bool opt_aspect_ratio_locked;
-extern unsigned char crop_id;
-extern unsigned char opt_crop_id;
-extern int opt_statusbar;
-extern int opt_statusbar_position;
+extern uint8_t crop_id;
+extern uint8_t opt_crop_id;
 extern unsigned int opt_analogmouse;
 extern unsigned int opt_analogmouse_deadzone;
 extern float opt_analogmouse_speed_left;
@@ -987,10 +985,6 @@ static void process_key(unsigned disable_keys)
 
          if (retro_key_event_state[i] && !retro_key_state[i])
          {
-            /* Skip keydown if VKBD is active */
-            if (retro_vkbd)
-               continue;
-
             if (retro_capslock)
                retro_key_down(RETROK_LSHIFT);
 

@@ -2,7 +2,6 @@
 #include "libretro-glue.h"
 #include "libretro-graph.h"
 #include "libretro-mapper.h"
-#include "encodings/utf.h"
 #include "streams/file_stream.h"
 
 #include "sysconfig.h"
@@ -46,7 +45,6 @@ extern int retro_ui_get_pointer_state(uint8_t port, int *px, int *py, uint8_t *p
 
 extern unsigned short int defaultw;
 extern unsigned short int defaulth;
-extern unsigned char width_multiplier;
 
 unsigned short int* pixbuf = NULL;
 extern char retro_temp_directory[RETRO_PATH_MAX];
@@ -61,10 +59,10 @@ extern int max_diwstop;
 extern int doublescan;
 extern bool video_productivity;
 
-extern int opt_statusbar;
-extern int opt_statusbar_position;
+extern uint8_t opt_statusbar;
+extern int statusbar_position;
 
-unsigned int statusbar_message_timer = 0;
+uint8_t statusbar_message_timer = 0;
 unsigned char statusbar_text[RETRO_PATH_MAX] = {0};
 extern float retro_refresh;
 extern char full_path[RETRO_PATH_MAX];
@@ -368,11 +366,11 @@ void print_statusbar(void)
 
    /* Statusbar location */
    /* Top */
-   if (opt_statusbar_position < 0)
+   if (statusbar_position < 0)
       TEXT_Y = BOX_PADDING + retroy_crop;
    /* Bottom */
    else
-      TEXT_Y = gfxvidinfo->drawbuffer.outheight - opt_statusbar_position - BOX_HEIGHT + BOX_PADDING;
+      TEXT_Y = gfxvidinfo->drawbuffer.outheight - statusbar_position - BOX_HEIGHT + BOX_PADDING;
 
    BOX_Y = TEXT_Y - BOX_PADDING;
 
