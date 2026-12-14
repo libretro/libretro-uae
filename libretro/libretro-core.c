@@ -7277,7 +7277,7 @@ static bool retro_create_config(void)
             retro_save_directory, DIR_SEP_STR, path_basename(tmp_str), ".uae");
    }
 
-   if (path_is_valid(configfile_path))
+   if (path_is_valid(configfile_path) && !string_is_equal(configfile_path, full_path))
    {
       log_cb(RETRO_LOG_INFO, "Appending content configuration: \"%s\".\n", configfile_path);
 
