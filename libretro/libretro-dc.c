@@ -377,9 +377,11 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
          image_label[0] = '\0';
          fill_pathname(image_label, path_basename(full_path_replace), "", sizeof(image_label));
 
-         /* Dupecheck */
-         for (unsigned i = 0; i < dc->count - 1; i++)
+         /* Dupecheck, skipping the slot being replaced and empty slots */
+         for (unsigned i = 0; i < dc->count; i++)
          {
+            if (i == (unsigned)index || !dc->files[i])
+               continue;
             if (!strcmp(dc->files[i], full_path_replace))
             {
                dc_remove_file(dc, index);
