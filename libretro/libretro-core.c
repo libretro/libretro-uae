@@ -4869,9 +4869,175 @@ static void update_variables(void)
 }
 
 /*****************************************************************************/
+/* Disk Control, MultiDrive drive per index */
+static int8_t dc_entry_drive[DC_MAX_SIZE + 1]; /* drive + 1, 0 = none */
+static bool dc_drive_empty[MAX_FLOPPY_DRIVES] = { true, true, true, true };
+
+bool dc_per_drive(void)
+{
+   return dc
+       && (opt_floppy_multidrive || strstr(full_path, "(MD)") != NULL);
+}
+
+void dc_map_drives(bool multidrive, bool inserted)
+{
+   unsigned i;
+   int8_t floppy = 1;
+
+   for (i = 0; i < DC_MAX_SIZE + 1; i++)
+      dc_entry_drive[i] = 0;
+   for (i = 0; i < MAX_FLOPPY_DRIVES; i++)
+      dc_drive_empty[i] = true;
+   if (!dc || !dc->count || dc->types[0] != DC_IMAGE_TYPE_FLOPPY)
+      return;
+
+   dc_entry_drive[0] = 1;
+   dc_drive_empty[0] = !inserted;
+   if (!multidrive)
+      return;
+   for (i = 1; i < dc->count && floppy < MAX_FLOPPY_DRIVES; i++)
+   {
+      if (dc->labels[i] && strstr(dc->labels[i], M3U_SAVEDISK_LABEL))
+         continue;
+      if (dc->types[i] != DC_IMAGE_TYPE_FLOPPY)
+         continue;
+      dc_entry_drive[i] = floppy + 1;
+      dc_drive_empty[floppy] = false;
+      floppy++;
+   }
+}
+
+/* Appended entries claim the drive of their own index if free */
+static int dc_drive_of(unsigned index, bool claim)
+{
+   unsigned i;
+
+   if (index >= DC_MAX_SIZE + 1)
+      return -1;
+   if (dc_entry_drive[index])
+      return dc_entry_drive[index] - 1;
+   if (!claim || index >= MAX_FLOPPY_DRIVES)
+      return -1;
+   for (i = 0; i < DC_MAX_SIZE + 1; i++)
+      if (dc_entry_drive[i] == (int8_t)(index + 1))
+         return -1;
+   dc_entry_drive[index] = index + 1;
+   return index;
+}
+
+static void dc_drive_out(int drive)
+{
+   floppy_close_redirect(drive);
+   changed_prefs.floppyslots[drive].df[0] = 0;
+   disk_eject(drive);
+   dc_drive_empty[drive] = true;
+}
+
+static void dc_drive_in(int drive, const char *path)
+{
+   int i;
+
+   /* Need to remove duplicates from other drives */
+   for (i = 0; i < MAX_FLOPPY_DRIVES; i++)
+   {
+      if (i == drive)
+         continue;
+      if (!strcmp(currprefs.floppyslots[i].df, path) || !strcmp(changed_prefs.floppyslots[i].df, path))
+         dc_drive_out(i);
+   }
+
+   strlcpy(changed_prefs.floppyslots[drive].df, path, sizeof(changed_prefs.floppyslots[drive].df));
+   if (changed_prefs.floppyslots[drive].dfxtype < 0)
+      changed_prefs.floppyslots[drive].dfxtype = 0; /* DRV_35_DD */
+   floppy_open_redirect(drive);
+   DISK_reinsert(drive);
+   dc_drive_empty[drive] = false;
+}
+
+static bool dc_drive_set_ejected(int drive, bool ejected)
+{
+   unsigned index = dc->index;
+
+   dc->eject_state = ejected;
+   if (ejected)
+   {
+      if (dc_drive_empty[drive])
+         return true;
+      dc_drive_out(drive);
+      display_current_image("", false);
+      log_cb(RETRO_LOG_INFO, "Disk (%d) ejected from drive DF%d:.\n", index + 1, drive);
+      return true;
+   }
+
+   if (!dc->files[index] || !path_is_valid(dc->files[index]))
+   {
+      dc->eject_state = dc_drive_empty[drive];
+      return false;
+   }
+   if (!dc_drive_empty[drive] && !strcmp(changed_prefs.floppyslots[drive].df, dc->files[index]))
+      return true;
+   if (!dc_drive_empty[drive])
+      dc_drive_out(drive);
+   dc_drive_in(drive, dc->files[index]);
+   display_current_image(dc->labels[index], true);
+   log_cb(RETRO_LOG_INFO, "Disk (%d) inserted in drive DF%d: \"%s\".\n", index + 1, drive, dc->files[index]);
+   return true;
+}
+
+static bool dc_drive_replace(unsigned index, const char *path)
+{
+   int drive;
+
+   if (string_is_empty(path))
+   {
+      drive = dc_drive_of(index, false);
+      if (drive < 0)
+         return false;
+      if (!dc_drive_empty[drive])
+         dc_drive_out(drive);
+      free(dc->files[index]);
+      dc->files[index]  = NULL;
+      free(dc->labels[index]);
+      dc->labels[index] = NULL;
+      dc->types[index]  = DC_IMAGE_TYPE_NONE;
+      if (index == (unsigned)dc->index)
+         dc->eject_state = true;
+      return true;
+   }
+
+   if (dc_get_image_type(path) != DC_IMAGE_TYPE_FLOPPY)
+      return false;
+   drive = dc_drive_of(index, true);
+   if (drive < 0)
+      return false;
+
+   dc_replace_file(dc, index, path);
+   if (!dc->files[index])
+      return true;
+
+   /* Selected drive with open tray waits for insert */
+   if (index == (unsigned)dc->index && dc->eject_state)
+      return true;
+   if (!dc_drive_empty[drive])
+      dc_drive_out(drive);
+   dc_drive_in(drive, dc->files[index]);
+   if (index == (unsigned)dc->index)
+      dc->eject_state = false;
+   log_cb(RETRO_LOG_INFO, "Disk (%d) inserted in drive DF%d: \"%s\".\n", index + 1, drive, dc->files[index]);
+   return true;
+}
+
+/*****************************************************************************/
 /* Disk Control */
 bool retro_disk_set_eject_state(bool ejected)
 {
+   if (dc && dc_per_drive())
+   {
+      int drive = dc_drive_of(dc->index, false);
+      if (drive >= 0)
+         return dc_drive_set_ejected(drive, ejected);
+   }
+
    if (dc)
    {
       if (dc->eject_state == ejected)
@@ -4944,6 +5110,13 @@ bool retro_disk_set_eject_state(bool ejected)
 
 static bool retro_disk_get_eject_state(void)
 {
+   if (dc && dc_per_drive())
+   {
+      int drive = dc_drive_of(dc->index, false);
+      if (drive >= 0)
+         return dc_drive_empty[drive];
+   }
+
    if (dc)
       return dc->eject_state;
 
@@ -4969,6 +5142,17 @@ bool retro_disk_set_image_index(unsigned index)
       {
          dc->replace = false;
          index = 0;
+      }
+
+      if (dc_per_drive() && index < dc->count)
+      {
+         int drive = dc_drive_of(index, false);
+         if (drive >= 0)
+         {
+            dc->index       = index;
+            dc->eject_state = dc_drive_empty[drive];
+            return true;
+         }
       }
 
       if (index < dc->count && dc->files[index])
@@ -5006,6 +5190,10 @@ static unsigned retro_disk_get_num_images(void)
 
 static bool retro_disk_replace_image_index(unsigned index, const struct retro_game_info *info)
 {
+   if (dc && dc_per_drive() && index < dc->count
+         && dc_drive_replace(index, info ? info->path : NULL))
+      return true;
+
    if (dc)
    {
       if (info != NULL)
@@ -5024,6 +5212,7 @@ static bool retro_disk_add_image_index(void)
    {
       if (dc->count <= DC_MAX_SIZE)
       {
+         dc_entry_drive[dc->count] = 0;
          dc->files[dc->count]  = NULL;
          dc->labels[dc->count] = NULL;
          dc->types[dc->count]  = DC_IMAGE_TYPE_NONE;
@@ -6711,6 +6900,9 @@ static bool retro_create_config(void)
                dc_add_file(dc, full_path, hd_image_label);
             }
 
+            /* MultiDrive disk control drive map */
+            dc_map_drives(strstr(full_path, "(MD)") != NULL || opt_floppy_multidrive, true);
+
             /* Init only existing disks */
             if (dc->count)
             {
@@ -6997,6 +7189,9 @@ static bool retro_create_config(void)
                dc_reset(dc);
                dc_add_file(dc, full_path, disk_image_label);
             }
+
+            /* MultiDrive disk control drive map */
+            dc_map_drives(strstr(full_path, "(MD)") != NULL || opt_floppy_multidrive, true);
 
             /* Init only existing disks */
             if (dc->count)

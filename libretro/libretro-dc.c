@@ -205,11 +205,15 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
       dc_remove_file(dc, index);
    else
    {
+      bool keep_drives = dc_per_drive()
+            && dc_get_image_type(filename) == DC_IMAGE_TYPE_FLOPPY;
+
       dc->replace = false;
 
       /* Eject all floppy drives */
-      for (unsigned i = 0; i < 4; i++)
-         changed_prefs.floppyslots[i].df[0] = 0;
+      if (!keep_drives)
+         for (unsigned i = 0; i < 4; i++)
+            changed_prefs.floppyslots[i].df[0] = 0;
 
       char full_path_replace[RETRO_PATH_MAX] = {0};
       strlcpy(full_path_replace, (char*)filename, sizeof(full_path_replace));
@@ -369,6 +373,9 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
                }
             }
          }
+
+         /* MultiDrive disk control drive map */
+         dc_map_drives(strstr(full_path_replace, "(MD)") != NULL || opt_floppy_multidrive, false);
       }
       /* Single append */
       else
@@ -384,6 +391,9 @@ bool dc_replace_file(dc_storage* dc, int index, const char* filename)
                continue;
             if (!strcmp(dc->files[i], full_path_replace))
             {
+               /* Keep duplicate to not shift later drives */
+               if (keep_drives)
+                  break;
                dc_remove_file(dc, index);
                return true;
             }
