@@ -82,7 +82,7 @@ extern int bplcon0;
 extern int detected_screen_resolution;
 extern int diwlastword_total;
 extern int diwfirstword_total;
-extern int retro_m68k_go(int may_quit, int resume);
+extern int m68k_go(int may_quit, int resume);
 extern void compute_vsynctime(void);
 extern int nr_units(void);
 
@@ -6010,11 +6010,11 @@ static void whdload_quitkey(void)
 
    retro_key_down(RETROK_HASH);
    for (i = 0; i < 2; i++)
-      retro_m68k_go(1, 1);
+      m68k_go(1, 1);
 
    retro_key_up(RETROK_HASH);
    for (i = 0; i < retro_refresh * 2; i++)
-      retro_m68k_go(1, 1);
+      m68k_go(1, 1);
 
    libretro_runloop_active = true;
 }
@@ -8554,12 +8554,12 @@ void retro_run(void)
       libretro_do_restart(sizeof(uae_argv)/sizeof(*uae_argv), uae_argv);
       /* Re-run emulation first pass */
       libretro_runloop_active = false;
-      restart_pending = retro_m68k_go(1, 0);
+      restart_pending = m68k_go(1, 0);
    }
 
    /* Resume emulation for 1 frame (may_quit, resume) */
    libretro_runloop_active = true;
-   restart_pending = retro_m68k_go(1, 1);
+   restart_pending = m68k_go(1, 1);
    retro_now += 1000000 / retro_refresh;
 
    /* Handle statusbar text, audio filter type & video geometry + resolution */
@@ -8686,7 +8686,7 @@ bool retro_load_game(const struct retro_game_info *info)
    umain(sizeof(uae_argv)/sizeof(*uae_argv), uae_argv);
 
    /* Run emulation first pass */
-   restart_pending = retro_m68k_go(1, 0);
+   restart_pending = m68k_go(1, 0);
 
    /* Force check for redirected save disks */
    floppy_open_redirect(-1);
@@ -8863,7 +8863,7 @@ bool retro_unserialize(const void *data_, size_t size)
                /* Note that retro_deserialize_file will be
                 * closed inside m68k_go() upon successful
                 * completion of the restore event */
-               restart_pending = retro_m68k_go(1, 1);
+               restart_pending = m68k_go(1, 1);
                frame_counter++;
             }
             libretro_runloop_active = true;
