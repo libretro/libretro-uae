@@ -1,4 +1,7 @@
-SETENV CUSTOMPATH WHDSaves:custom_$SLAVE
+C:Execute S:Joy2Key2Off
+C:Execute S:JoyMouse
+
+SETENV CUSTOMPATH "WHDSaves:custom_$SLAVE"
 IF EXISTS DH0:custom
    SETENV CUSTOMPATH DH0:custom
 ELSE
@@ -15,13 +18,21 @@ ENDIF
 
 IF $CustomChoice EQ 2
    IF EXISTS $CUSTOMPATH
-      C:RequestString MkCustom "Edit options" default="`type $CUSTOMPATH`" >RAM:custom_new
+      C:RequestString MkCustom "Edit options" default="`type $CUSTOMPATH`" >ENV:CustomNew
    ELSE
-      C:RequestString MkCustom "Set options" >RAM:custom_new
+      C:RequestString MkCustom "Set options" >ENV:CustomNew
    ENDIF
 
-   IF EXISTS RAM:custom_new
-      C:Delete $CUSTOMPATH >NIL:
-      C:Copy RAM:custom_new WHDSaves:custom_$SLAVE >NIL:
+   IF "$CustomNew" EQ ""
+      C:Delete ENV:CustomNew >NIL:
+   ENDIF
+
+   C:Delete $CUSTOMPATH >NIL:
+
+   IF EXISTS ENV:CustomNew
+      C:Copy ENV:CustomNew $CUSTOMPATH >NIL:
+      C:Delete ENV:CustomNew >NIL:
    ENDIF
 ENDIF
+
+C:Execute S:JoyMouseOff

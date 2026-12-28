@@ -1,0 +1,2 @@
+C:Execute S:Joy2Key2Off
+RUN >NIL: C:Joy2Key2 S:Joy2Key2.cfg

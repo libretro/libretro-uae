@@ -1287,12 +1287,13 @@ static void retro_set_core_options()
          "puae_use_whdload_theme",
          "Media > WHDLoad Theme",
          "WHDLoad Theme",
-         "AmigaOS 'system-configuration' color prefs in WHDLoad helper image. Available only with 'Files' mode.\nCore reset required.\n- 'Default' = Black/White/DarkGray/LightGray\n- 'Native' = Gray/Black/White/LightBlue",
+         "WHDLoad helper image AmigaOS 'system-configuration' color prefs.\nCore reset required.\n- 'Default' = Custom Black/White/DarkGray/LightGray\n- 'Native' = KS2.x Gray/Black/White/LightBlue\n- 'Classic' = KS1.x Blue/White/Black/Orange",
          NULL,
          "media",
          {
             { "default", "Default" },
             { "native", "Native" },
+            { "classic", "Classic" },
             { NULL, NULL },
          },
          "default"
@@ -1301,14 +1302,14 @@ static void retro_set_core_options()
          "puae_use_whdload_prefs",
          "Media > WHDLoad Splash Screen",
          "WHDLoad Splash Screen",
-         "Space/Enter/Fire works as WHDLoad Start-button. Core reset required.\nOverride with buttons while booting:\n- 'Config': Hold 2nd fire / Blue\n- 'Splash': Hold LMB\n- 'Config + Splash': Hold RMB\n- ReadMe + MkCustom: Hold Red+Blue",
+         "Space/Enter/Fire works as WHDLoad Start-button. Core reset required.\nOverride with buttons while booting:\n- ReadMe + MkCustom: Hold LMB\n- 'Config': Hold 2nd fire / Blue\n- 'Config + Splash': Hold RMB",
          NULL,
          "media",
          {
             { "disabled", NULL },
-            { "config", "Config (Show only if available)" },
             { "splash", "Splash (Show briefly)" },
-            { "both", "Config + Splash (Wait for user input)" },
+            { "config", "Config (Wait when configurable)" },
+            { "both", "Config + Splash (Wait always)" },
             { NULL, NULL },
          },
          "disabled"
@@ -4469,13 +4470,14 @@ static void update_variables(void)
    {
       if      (!strcmp(var.value, "default"))  opt_use_whdload_theme = 0;
       else if (!strcmp(var.value, "native"))   opt_use_whdload_theme = 1;
+      else if (!strcmp(var.value, "classic"))  opt_use_whdload_theme = 2;
    }
 
    GET_VAR("use_whdload_prefs")
    {
       if      (!strcmp(var.value, "disabled")) opt_use_whdload_prefs = 0;
-      else if (!strcmp(var.value, "config"))   opt_use_whdload_prefs = 1;
-      else if (!strcmp(var.value, "splash"))   opt_use_whdload_prefs = 2;
+      else if (!strcmp(var.value, "splash"))   opt_use_whdload_prefs = 1;
+      else if (!strcmp(var.value, "config"))   opt_use_whdload_prefs = 2;
       else if (!strcmp(var.value, "both"))     opt_use_whdload_prefs = 3;
    }
 
@@ -6732,10 +6734,10 @@ static bool retro_create_config(void)
                switch (opt_use_whdload_prefs)
                {
                   case 1:
-                     WHDLoad_ConfigDelay = -1;
+                     WHDLoad_SplashDelay = 200;
                      break;
                   case 2:
-                     WHDLoad_SplashDelay = 200;
+                     WHDLoad_ConfigDelay = -1;
                      break;
                   case 3:
                      WHDLoad_ConfigDelay = -1;
@@ -6906,6 +6908,8 @@ static bool retro_create_config(void)
                   path_join(whdload_theme_default_path, retro_save_directory, "WHDLoad/Devs/system-configuration-default");
                   char whdload_theme_native_path[RETRO_PATH_MAX];
                   path_join(whdload_theme_native_path, retro_save_directory, "WHDLoad/Devs/system-configuration-native");
+                  char whdload_theme_classic_path[RETRO_PATH_MAX];
+                  path_join(whdload_theme_classic_path, retro_save_directory, "WHDLoad/Devs/system-configuration-classic");
 
                   /* Default (black) */
                   if (!opt_use_whdload_theme)
@@ -6920,13 +6924,15 @@ static bool retro_create_config(void)
                               log_cb(RETRO_LOG_INFO, "WHDLoad changed theme to \"Default\".\n");
                         }
                      }
-                     else if (!path_is_valid(whdload_theme_default_path) && !path_is_valid(whdload_theme_native_path))
+                     else if (!path_is_valid(whdload_theme_default_path)
+                           && !path_is_valid(whdload_theme_native_path)
+                           && !path_is_valid(whdload_theme_classic_path))
                         ; /* No-op fallback */
                      else
                         log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Default\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
                   }
                   /* Native (gray) */
-                  else
+                  else if (opt_use_whdload_theme == 1)
                   {
                      if (path_is_valid(whdload_theme_path) && path_is_valid(whdload_theme_native_path))
                      {
@@ -6940,6 +6946,22 @@ static bool retro_create_config(void)
                      }
                      else
                         log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Native\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
+                  }
+                  /* Classic (blue) */
+                  else if (opt_use_whdload_theme == 2)
+                  {
+                     if (path_is_valid(whdload_theme_path) && path_is_valid(whdload_theme_classic_path))
+                     {
+                        if (fcmp(whdload_theme_path, whdload_theme_classic_path))
+                        {
+                           if (fcopy(whdload_theme_classic_path, whdload_theme_path) < 0)
+                              log_cb(RETRO_LOG_INFO, "WHDLoad failed to change theme to \"Classic\".\n");
+                           else
+                              log_cb(RETRO_LOG_INFO, "WHDLoad changed theme to \"Classic\".\n");
+                        }
+                     }
+                     else
+                        log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Classic\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
                   }
                }
 
@@ -8749,14 +8771,13 @@ bool retro_load_game(const struct retro_game_info *info)
     *   state, and - critically for HD/WHDLoad content - the filesystem
     *   FSYP/FSYS chunks and CONF chunk, none of which scale with RAM size.
     *   A flat 128 KB alone (previously the only term here) can be too
-    *   small once WHDLoad "Files"/"HDFs" mode adds one or more virtual/
-    *   hardfile units with many open locks, silently truncating
+    *   small once WHDLoad mode adds units with many open locks, silently truncating
     *   retro_serialize() and corrupting the rewind buffer. Restore the
     *   proportional margin on top of the flat floor instead of dropping
     *   the floor entirely.
     * > The 5%-of-RAM margin alone is still too thin on small-RAM configs:
     *   each mounted filesystem unit's FSYS chunk is capped at ~100 KB
-    *   (see save_filesys()) and WHDLoad "Files" mode can mount up to
+    *   (see save_filesys()) and WHDLoad mode can mount up to
     *   four of them, so account for that directly rather than relying
     *   on RAM size to correlate with mounted unit count. */
    save_state_file_size = currprefs.chipmem.size + currprefs.bogomem.size + currprefs.fastmem[0].size + currprefs.z3fastmem[0].size;
