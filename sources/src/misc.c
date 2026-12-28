@@ -1584,9 +1584,7 @@ uae_atomic atomic_and(volatile uae_atomic *p, uae_u32 v)
 #if 0
 	return _InterlockedAnd(p, v);
 #else
-	uae_atomic p_orig = *p;
-	*p = (p_orig & v);
-	return p_orig;
+	return __sync_fetch_and_and(p, v);
 #endif
 }
 uae_atomic atomic_or(volatile uae_atomic *p, uae_u32 v)
@@ -1594,20 +1592,20 @@ uae_atomic atomic_or(volatile uae_atomic *p, uae_u32 v)
 #if 0
 	return _InterlockedOr(p, v);
 #else
-	uae_atomic p_orig = *p;
-	*p = (p_orig | v);
-	return p_orig;
+	return __sync_fetch_and_or(p, v);
 #endif
 }
+#if 0
 void atomic_set(volatile uae_atomic *p, uae_u32 v)
 {
 }
+#endif
 uae_atomic atomic_inc(volatile uae_atomic *p)
 {
 #if 0
 	return _InterlockedIncrement(p);
 #else
-	return *p++;
+	return __sync_fetch_and_add(p, 1);
 #endif
 }
 uae_atomic atomic_dec(volatile uae_atomic *p)
@@ -1615,7 +1613,7 @@ uae_atomic atomic_dec(volatile uae_atomic *p)
 #if 0
 	return _InterlockedDecrement(p);
 #else
-	return *p--;
+	return __sync_fetch_and_sub(p, 1);
 #endif
 }
 uae_u32 atomic_bit_test_and_reset(volatile uae_atomic *p, uae_u32 v)
@@ -1623,10 +1621,8 @@ uae_u32 atomic_bit_test_and_reset(volatile uae_atomic *p, uae_u32 v)
 #if 0
 	return _interlockedbittestandreset(p, v);
 #else
-	uae_atomic p_orig = *p;
 	uae_atomic mask = (1 << v);
-	*p &= ~mask;
-	return p_orig & mask;
+	return (__sync_fetch_and_and(p, ~mask) & mask) != 0;
 #endif
 }
 
