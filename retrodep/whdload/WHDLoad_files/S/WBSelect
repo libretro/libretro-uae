@@ -1,12 +1,21 @@
-RUN >NIL: C:JoyMouse ACCEL
+; Remember forced select
+SETENV WBSEL 1
+
+C:Execute S:Joy2Key2Off
+C:Execute S:JoyMouse
+
 IF NOT "$WBDIR" EQ ""
    C:RequestFile $WBDIR/#?.info >ENV:WBINFO
 ELSE
    C:RequestFile #?.info >ENV:WBINFO
 ENDIF
-RUN >NIL: C:JoyMouse OFF
-; RequestFile output has quotes, and parenthesis must be escaped for List
+
+C:Execute S:JoyMouseOff
+C:Execute S:Joy2Key2
+
+; RequestFile output has quotes
 IF NOT $WBINFO EQ "" >NIL:
+   ; Parenthesis must be escaped for List
    MUIReplace ENV:WBINFO "(" "'(" >NIL:
    MUIReplace ENV:WBINFO ")" "')" >NIL:
    C:List $WBINFO QUICK NOHEAD LFORMAT %E TO ENV:WBEXT

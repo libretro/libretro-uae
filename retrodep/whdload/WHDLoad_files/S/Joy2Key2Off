@@ -1,0 +1,5 @@
+C:Status COMMAND=C:Joy2Key2 >ENV:J2K
+IF NOT "$J2K" EQ ""
+   C:Break $J2K C
+ENDIF
+UNSETENV J2K

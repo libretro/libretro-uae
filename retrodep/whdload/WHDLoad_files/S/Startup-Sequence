@@ -60,175 +60,179 @@ Devs:Monitors/PAL
 
 IF EXISTS DH0:load
    C:Execute DH0:load
-ELSE
+   QUIT
+ENDIF
+
+C:List "#?.slav#?" QUICK NOHEAD TO ENV:SLAVE
+IF "$SLAVE" EQ ""
+   C:List "#?.info" QUICK NOHEAD TO ENV:INFO
+   C:List "#?" DIRS QUICK NOHEAD TO ENV:SLAVEDIR
+   IF "$INFO" EQ ""
+      CD "$SLAVEDIR" >NIL:
+      C:List "#?" DIRS QUICK NOHEAD TO ENV:SLAVEDIR
+   ENDIF
+
    C:List "#?.slav#?" QUICK NOHEAD TO ENV:SLAVE
    IF "$SLAVE" EQ ""
       C:List "#?.info" QUICK NOHEAD TO ENV:INFO
-      C:List "#?" DIRS QUICK NOHEAD TO ENV:SLAVEDIR
-      IF "$INFO" EQ ""
+      IF NOT "$SLAVEDIR" EQ ""
          CD "$SLAVEDIR" >NIL:
-         C:List "#?" DIRS QUICK NOHEAD TO ENV:SLAVEDIR
-      ENDIF
-
-      C:List "#?.slav#?" QUICK NOHEAD TO ENV:SLAVE
-      IF "$SLAVE" EQ ""
-         C:List "#?.info" QUICK NOHEAD TO ENV:INFO
-         IF NOT "$SLAVEDIR" EQ ""
-            CD "$SLAVEDIR" >NIL:
-            IF EXISTS "$SLAVEDIR.slave"
-               SETENV SLAVE "$SLAVEDIR.slave"
-            ELSE
-               C:List "#?.slav#?" QUICK NOHEAD TO ENV:SLAVE
-            ENDIF
-         ENDIF
-      ENDIF
-   ENDIF
-
-   SETENV WBRUN ""
-   SETENV WBDIR ""
-   IF NOT "$WBSEL" EQ 1
-      SETENV WBSEL ""
-   ENDIF
-
-   C:Assign EXISTS WHDSaves: >NIL:
-   IF WARN
-      C:Assign WHDSaves: WHDLoad:WHDSaves
-   ENDIF
-
-   IF "$WBSEL" EQ 1
-      C:Execute S:WBSelect
-      SKIP End
-   ENDIF
-
-   C:JoyPad RED BLUE PORT 1 QUIET >NIL:
-   IF WARN
-      IF EXISTS ReadMe
-         C:MultiView ReadMe
-      ENDIF
-      IF NOT "$SLAVE" EQ ""
-         C:Execute S:MkCustom
-      ENDIF
-   ENDIF
-
-   C:JoyPad RED PORT 1 QUIET >NIL:
-   IF WARN
-      SETENV WBSEL 1
-      C:Execute S:WBSelect
-   ELSE
-      IF EXISTS DH0:custom
-         SETENV CUSTOM `type DH0:custom`
-      ELSE
-         SETENV CUSTOM ""
-         
-         IF EXISTS "WHDSaves:custom_$SLAVE"
-            SETENV CUSTOM `type "WHDSaves:custom_$SLAVE"`
-         ENDIF
-      ENDIF
-
-      C:JoyPad BLUE PORT 1 QUIET >NIL:
-      IF WARN
-         ECHO "ConfigDelay=-1" >>S:WHDLoad.prefs
-      ENDIF
-
-      C:JoyPad RED PORT 0 QUIET >NIL:
-      IF WARN
-         ECHO "SplashDelay=150" >>S:WHDLoad.prefs
-      ENDIF
-
-      C:JoyPad BLUE PORT 0 QUIET >NIL:
-      IF WARN
-         ECHO "ConfigDelay=-1" >>S:WHDLoad.prefs
-         ECHO "SplashDelay=-1" >>S:WHDLoad.prefs
-      ENDIF
-
-      IF "$CUSTOM" EQ ""
-         IF NOT "$SLAVE" EQ ""
-            ; Parenthesis must be escaped for List
-            MUIReplace ENV:SLAVE "(" "'(" >NIL:
-            MUIReplace ENV:SLAVE ")" "')" >NIL:
-            C:List "$SLAVE" QUICK NOHEAD LFORMAT %M TO ENV:WBRUN
+         IF EXISTS "$SLAVEDIR.slave"
+            SETENV SLAVE "$SLAVEDIR.slave"
          ELSE
-            SETENV WBRUN notfound
+            C:List "#?.slav#?" QUICK NOHEAD TO ENV:SLAVE
          ENDIF
-
-         IF EXISTS "$WBRUN.info"
-            C:WBRun "$WBRUN" SYNC
-         ELSE
-            IF EXISTS game.slave
-               IF EXISTS data
-                  C:WHDLoad Preload game.slave Data=data $CUSTOM
-               ELSE
-                  C:WHDLoad Preload game.slave $CUSTOM
-               ENDIF
-            ELSE
-               IF EXISTS "Workbench31 4 MB.info"
-                  SETENV WBSEL ""
-                  SETENV SLAVE ""
-                  C:WBRun "Workbench31 4 MB" SYNC
-                  SKIP End
-               ENDIF
-               IF EXISTS "Workbench31_4.info"
-                  SETENV WBSEL ""
-                  SETENV SLAVE ""
-                  C:WBRun "Workbench31_4" SYNC
-                  SKIP End
-               ENDIF
-
-               IF EXISTS "$SLAVEDIR.info"
-                  SETENV WBRUN "$SLAVEDIR"
-                  C:WBRun "$WBRUN" SYNC
-               ELSE
-                  IF NOT "$INFO" EQ ""
-                     IF EXISTS "$INFO"
-                        C:List "$INFO" QUICK NOHEAD LFORMAT %M TO ENV:INFO
-                        C:WBRun "$INFO" SYNC
-                     ELSE
-                        SETENV WBSEL 1
-                        C:Execute S:WBSelect
-                     ENDIF
-                  ELSE
-                     IF EXISTS "$SLAVE"
-                        IF EXISTS data
-                           C:WHDLoad Preload "$SLAVE" Data=data
-                        ELSE
-                           C:WHDLoad Preload "$SLAVE"
-                        ENDIF
-                     ELSE
-                        SETENV WBSEL 1
-                        C:Execute S:WBSelect
-                     ENDIF
-                  ENDIF
-               ENDIF
-            ENDIF
-         ENDIF
-      ELSE
-         IF EXISTS data
-            C:WHDLoad Preload "$SLAVE" Data=data $CUSTOM
-         ELSE
-            C:WHDLoad Preload "$SLAVE" $CUSTOM
-         ENDIF
-      ENDIF
-   ENDIF
-
-   LAB End
-   IF NOT "$WBSEL" EQ ""
-      IF NOT "$WBRUN" EQ ""
-         C:List "$WBRUN" QUICK NOHEAD LFORMAT %M TO ENV:WBREADME
-         IF "$WBREADME" EQ "Readme"
-            IF NOT "$SLAVE" EQ ""
-               C:Execute S:MkCustom
-            ENDIF
-         ENDIF
-      ENDIF
-   ELSE
-      IF EXISTS "ReadMe"
-         C:MultiView ReadMe
-      ENDIF
-      IF NOT "$SLAVE" EQ ""
-         C:Execute S:MkCustom
       ENDIF
    ENDIF
 ENDIF
 
+SETENV WBRUN ""
+SETENV WBDIR ""
+IF NOT "$WBSEL" EQ 1
+   SETENV WBSEL ""
+ENDIF
+
+C:Assign EXISTS WHDSaves: >NIL:
+IF WARN
+   C:Assign WHDSaves: WHDLoad:WHDSaves
+ENDIF
+
+C:Execute S:Joy2Key2
+C:Execute S:MyMouse
+
+IF "$WBSEL" EQ 1
+   C:Execute S:WBSelect
+   SKIP End
+ENDIF
+
+C:JoyPad RED PORT 1 QUIET >NIL:
+IF WARN
+   C:Execute S:WBSelect
+   SKIP End
+ENDIF
+
+C:JoyPad RED PORT 0 QUIET >NIL:
+IF WARN
+   IF EXISTS ReadMe
+      C:MultiView ReadMe
+   ENDIF
+   IF NOT "$SLAVE" EQ ""
+      C:Execute S:MkCustom
+   ENDIF
+ENDIF
+
+C:JoyPad BLUE PORT 1 QUIET >NIL:
+IF WARN
+   ECHO "ConfigDelay=-1" >>S:WHDLoad.prefs
+ENDIF
+
+C:JoyPad BLUE PORT 0 QUIET >NIL:
+IF WARN
+   ECHO "ConfigDelay=-1" >>S:WHDLoad.prefs
+   ECHO "SplashDelay=-1" >>S:WHDLoad.prefs
+ENDIF
+
+C:Execute S:Joy2Key2Off
+
+IF EXISTS DH0:custom
+   SETENV CUSTOM `type DH0:custom`
+ELSE
+   SETENV CUSTOM ""
+
+   IF EXISTS "WHDSaves:custom_$SLAVE"
+      SETENV CUSTOM `type "WHDSaves:custom_$SLAVE"`
+   ENDIF
+ENDIF
+
+IF "$CUSTOM" EQ ""
+   IF NOT "$SLAVE" EQ ""
+      ; Parenthesis must be escaped for List
+      MUIReplace ENV:SLAVE "(" "'(" >NIL:
+      MUIReplace ENV:SLAVE ")" "')" >NIL:
+      C:List "$SLAVE" QUICK NOHEAD LFORMAT %M TO ENV:WBRUN
+   ELSE
+      SETENV WBRUN notfound
+   ENDIF
+
+   IF EXISTS "$WBRUN.info"
+      C:WBRun "$WBRUN" SYNC
+   ELSE
+      IF EXISTS game.slave
+         IF EXISTS data
+            C:WHDLoad Preload game.slave Data=data $CUSTOM
+         ELSE
+            C:WHDLoad Preload game.slave $CUSTOM
+         ENDIF
+         SKIP End
+      ENDIF
+
+      IF EXISTS "Workbench31 4 MB.info"
+         SETENV WBSEL ""
+         SETENV SLAVE ""
+         C:WBRun "Workbench31 4 MB" SYNC
+         SKIP End
+      ENDIF
+      IF EXISTS "Workbench31_4.info"
+         SETENV WBSEL ""
+         SETENV SLAVE ""
+         C:WBRun "Workbench31_4" SYNC
+         SKIP End
+      ENDIF
+
+      IF EXISTS "$SLAVEDIR.info"
+         SETENV WBRUN "$SLAVEDIR"
+         C:WBRun "$WBRUN" SYNC
+      ELSE
+         IF NOT "$INFO" EQ ""
+            IF EXISTS "$INFO"
+               C:List "$INFO" QUICK NOHEAD LFORMAT %M TO ENV:INFO
+               C:WBRun "$INFO" SYNC
+            ELSE
+               C:Execute S:WBSelect
+            ENDIF
+         ELSE
+            IF EXISTS "$SLAVE"
+               IF EXISTS data
+                  C:WHDLoad Preload "$SLAVE" Data=data
+               ELSE
+                  C:WHDLoad Preload "$SLAVE"
+               ENDIF
+            ELSE
+               C:Execute S:WBSelect
+            ENDIF
+         ENDIF
+      ENDIF
+   ENDIF
+ELSE
+   IF EXISTS data
+      C:WHDLoad Preload "$SLAVE" Data=data $CUSTOM
+   ELSE
+      C:WHDLoad Preload "$SLAVE" $CUSTOM
+   ENDIF
+ENDIF
+
+LAB End
+C:Execute S:Joy2Key2
+
+IF NOT "$WBSEL" EQ ""
+   IF NOT "$WBRUN" EQ ""
+      C:List "$WBRUN" QUICK NOHEAD LFORMAT %M TO ENV:WBREADME
+      IF "$WBREADME" EQ "Readme"
+         IF NOT "$SLAVE" EQ ""
+            SETENV WBSEL ""
+            C:Execute S:MkCustom
+         ENDIF
+      ENDIF
+   ENDIF
+ELSE
+   IF EXISTS "ReadMe"
+      C:MultiView ReadMe
+   ENDIF
+   IF NOT "$SLAVE" EQ ""
+      C:Execute S:MkCustom
+   ENDIF
+ENDIF
+
+C:Execute S:Joy2Key2Off
 C:MemClear >NIL:
 C:Execute S:Startup-Sequence

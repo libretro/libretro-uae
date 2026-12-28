@@ -347,15 +347,13 @@ HDF format is not recommended due to potential corruption especially with save s
 
 - **(Red)** Hold fire button for launch selector
     - For alternate `.info` launching
-- **(Red+Blue)** Hold fire + 2nd fire for `ReadMe` + `MkCustom`
+- **(LMB)** Hold left mouse button for `ReadMe` + `MkCustom`
     - For creating default `CUSTOM` parameters
 
 #### `WHDLoad Splash Screen` core option overrides
 
 - **(Blue)** Hold 2nd fire for WHDLoad Config
     - Waits for user input if the slave supports splash screen configurations
-- **(LMB)** Hold left mouse button for WHDLoad Splash
-    - Briefly shows the splash screen while preloading (default WHDLoad behavior)
 - **(RMB)** Hold right mouse button for WHDLoad Config+Splash
     - Always waits for user input at the splash screen
 
