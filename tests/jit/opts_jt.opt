@@ -1,5 +1,0 @@
-puae_model = "A1200"
-puae_kickstart = "auto"
-puae_jit = "enabled"
-puae_cpu_compatibility = "normal"
-puae_immediate_blits = "false"
