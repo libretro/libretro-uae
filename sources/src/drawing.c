@@ -5569,3 +5569,15 @@ int isvsync(void)
 	else
 		return isvsync_chipset ();
 }
+
+#ifdef __LIBRETRO__
+/* Touchscreen mouse (libretro): framebuffer position -> sprite coordinates (lores x, raster line) */
+int puae_touch_fb_to_hw(int fx, int fy, int *hx, int *vy)
+{
+	if (fy < 0)
+		return 0;
+	*hx = ((fx + visible_left_border) >> lores_shift) + 3; /* empirical: align with drawn sprite pixels */
+	*vy = (fy >> linedbl) + minfirstline + 3; /* lightpen_update() mapping, empirical alignment */
+	return 1;
+}
+#endif /* __LIBRETRO__ */
