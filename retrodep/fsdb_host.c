@@ -45,12 +45,14 @@ bool my_stat (const TCHAR *name, struct mystat *ms) {
 
 bool my_chmod (const TCHAR *name, uae_u32 mode)
 {
+    struct stat sonuc;
     mode_t attr =   (S_IRUSR | S_IRGRP | S_IROTH);
-    attr |=         (S_IXUSR | S_IXGRP | S_IXOTH);
+    if (stat (name, &sonuc) == 0 && S_ISDIR (sonuc.st_mode))
+        attr |=     (S_IXUSR | S_IXGRP | S_IXOTH);
     if (mode & FILEFLAG_WRITE)
         attr |=     (S_IWUSR | S_IWGRP | S_IWOTH);
 
-	return chmod (name, attr);
+	return chmod (name, attr) == 0;
 }
 
 static int setfiletime (const TCHAR *name, int days, int minute, int tick, int tolocal)
