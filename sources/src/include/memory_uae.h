@@ -92,7 +92,9 @@ extern bool uae_boot_rom;
 extern int uae_boot_rom_size;
 extern uaecptr rtarea_base;
 
+#if !(defined(__LIBRETRO_JIT_ENABLE__) && defined(__x86_64__))
 extern uae_u8* baseaddr[];
+#endif
 
 enum { ABFLAG_UNK = 0, ABFLAG_RAM = 1, ABFLAG_ROM = 2, ABFLAG_ROMIN = 4, ABFLAG_IO = 8, ABFLAG_NONE = 16, ABFLAG_SAFE = 32 };
 typedef struct {
@@ -170,10 +172,17 @@ extern uae_u32 REGPARAM3 dummy_wgeti (uaecptr addr) REGPARAM;
 
 #define bankindex(addr) (((uaecptr)(addr)) >> 16)
 
+#if defined(__LIBRETRO_JIT_ENABLE__) && defined(__x86_64__)
+/* reached from generated code with 32-bit absolute addresses: allocated below 2GB
+ * (retrodep/jit/jit_lowmem_libretro.c) */
+extern addrbank **mem_banks;
+extern uae_u8 **baseaddr;
+#else
 extern addrbank *mem_banks[MEMORY_BANKS];
 
 #ifdef JIT
 extern uae_u8 *baseaddr[MEMORY_BANKS];
+#endif
 #endif
 
 #define get_mem_bank(addr) (*mem_banks[bankindex(addr)])

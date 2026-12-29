@@ -150,7 +150,9 @@ static bool bogomem_aliasing;
 /* The address space setting used during the last reset.  */
 static bool last_address_space_24;
 
+#if !(defined(__LIBRETRO_JIT_ENABLE__) && defined(__x86_64__)) /* these two are defined in retrodep/jit/jit_lowmem_libretro.c */
 addrbank *mem_banks[MEMORY_BANKS];
+#endif
 
 /* This has two functions. It either holds a host address that, when added
    to the 68k address, gives the host address corresponding to that 68k
@@ -158,7 +160,9 @@ addrbank *mem_banks[MEMORY_BANKS];
    same value as mem_banks, for those banks that have baseaddr==0. In that
    case, bit 0 is set (the memory access routines will take care of it).  */
 
+#if !(defined(__LIBRETRO_JIT_ENABLE__) && defined(__x86_64__))
 uae_u8 *baseaddr[MEMORY_BANKS];
+#endif
 
 #ifdef NO_INLINE_MEMORY_ACCESS
 __inline__ uae_u32 longget (uaecptr addr)

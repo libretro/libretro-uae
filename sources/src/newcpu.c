@@ -4325,8 +4325,14 @@ void execute_normal (void)
 
 		special_mem = DISTRUST_CONSISTENT_MEM;
 		pc_hist[blocklen].location = (uae_u16*)r->pc_p;
+#ifdef __LIBRETRO_JIT_ENABLE__
+		jit_snap_begin(&pc_hist[blocklen]);
+#endif
 
 		cpu_cycles = (*cpufunctbl[opcode])(opcode);
+#ifdef __LIBRETRO_JIT_ENABLE__
+		jit_snap_end(&pc_hist[blocklen], r->pc_p);
+#endif
 		cpu_cycles = adjust_cycles (cpu_cycles);
 		do_cycles (cpu_cycles);
 		total_cycles += cpu_cycles;

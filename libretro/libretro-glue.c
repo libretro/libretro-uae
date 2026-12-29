@@ -731,7 +731,14 @@ void retro_flush_screen (struct vidbuf_description *gfxinfo, int ystart, int yen
 
    /* Flag that we should end the frame, return out of retro_run */
    libretro_frame_end = true;
+#ifdef JIT
+   /* Any non-zero spcflags makes the cpu loop call do_specialties(), which returns because
+    * libretro_frame_end is set. Bit 1 is never cleared again and the JIT ends every block after
+    * one instruction while it is set. SPCFLAG_END_COMPILE is cleared by do_specialties(). */
+   set_special(SPCFLAG_END_COMPILE);
+#else
    set_special(1);
+#endif
 }
 
 void retro_flush_block (struct vidbuf_description *gfxinfo, int ystart, int yend)

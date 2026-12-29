@@ -1119,6 +1119,22 @@ static void retro_set_core_options()
          "normal"
 #endif
       },
+#ifdef WANT_JIT
+      {
+         "puae_jit",
+         "System > CPU JIT",
+         "CPU JIT",
+         "Dynamic recompiler for 68020+ (experimental). Disables 'Cycle-exact' and 'More compatible' CPU modes. Takes effect on restart.",
+         NULL,
+         "system",
+         {
+            { "disabled", NULL },
+            { "enabled", NULL },
+            { NULL, NULL },
+         },
+         "disabled"
+      },
+#endif
       {
          "puae_immediate_blits",
          "System > Immediate/Waiting Blits",
@@ -3933,6 +3949,32 @@ static void update_variables(void)
       }
    }
 
+#ifdef WANT_JIT
+   GET_VAR("jit")
+   {
+      if (!strcmp(var.value, "enabled"))
+      {
+         /* JIT requires non cycle-exact, non 'compatible' CPU emulation */
+         strcat(uae_config, "cpu_compatible=false\n");
+         strcat(uae_config, "cpu_cycle_exact=false\n");
+         strcat(uae_config, "cpu_memory_cycle_exact=false\n");
+         strcat(uae_config, "blitter_cycle_exact=false\n");
+         strcat(uae_config, "cachesize=8192\n");
+         /* the JIT is designed to run with the CPU unthrottled ("Fastest possible"):
+          * in original-speed mode it is not faster than the interpreter */
+         strcat(uae_config, "cpu_speed=max\n");
+         log_cb(RETRO_LOG_INFO, "JIT: assuming cpu_speed=max (\"Fastest possible\"); put cpu_speed=real in a .uae file to override.\n");
+         strcat(uae_config, "comp_trustbyte=direct\ncomp_trustword=direct\ncomp_trustlong=direct\ncomp_trustnaddr=direct\n");
+         /* direct memory access needs 32 bit addressing */
+         strcat(uae_config, "cpu_24bit_addressing=false\n");
+      }
+      else
+      {
+         strcat(uae_config, "cachesize=0\n");
+      }
+   }
+#endif
+
    GET_VAR("cpu_throttle")
    {
       strcat(uae_config, "cpu_throttle=");
@@ -4802,6 +4844,10 @@ static void update_variables(void)
    config_changed = 1;
    check_prefs_changed_audio();
    check_prefs_changed_custom();
+#ifdef WANT_JIT
+   /* before init_m68k() the CPU tables do not exist yet */
+   if (libretro_runloop_active)
+#endif
    check_prefs_changed_cpu();
    config_changed = 0;
 
@@ -5467,6 +5513,17 @@ static void retro_config_force_region(void)
       forced_video = RETRO_REGION_PAL;
    }
 }
+
+#ifdef WANT_JIT
+/* tell in the log when a config file overrides the JIT default cpu_speed=max */
+static void retro_config_log_cpu_speed(const char *row, const char *path)
+{
+   while (*row == ' ' || *row == '\t')
+      row++;
+   if (!strncmp(row, "cpu_speed=", 10))
+      log_cb(RETRO_LOG_INFO, "cpu_speed overridden by \"%s\": %s", path, row);
+}
+#endif
 
 static void retro_config_boot_hd(void)
 {
@@ -7268,7 +7325,12 @@ static bool retro_create_config(void)
       if ((configfile = fopen(configfile_path, "r")))
       {
          while (fgets(filebuf, sizeof(filebuf), configfile))
+         {
+#ifdef WANT_JIT
+            retro_config_log_cpu_speed(filebuf, configfile_path);
+#endif
             retro_config_append(filebuf);
+         }
          fclose(configfile);
 
          /* Verify and write Kickstart */
@@ -7308,7 +7370,12 @@ static bool retro_create_config(void)
       if ((configfile = fopen(configfile_path, "r")))
       {
          while (fgets(filebuf, sizeof(filebuf), configfile))
+         {
+#ifdef WANT_JIT
+            retro_config_log_cpu_speed(filebuf, configfile_path);
+#endif
             retro_config_append(filebuf);
+         }
          fclose(configfile);
 
          /* Verify and write Kickstart */

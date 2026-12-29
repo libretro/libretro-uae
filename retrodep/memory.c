@@ -26,6 +26,16 @@ uae_u32 max_z3fastmem;
 
 #include "include/newcpu.h"
 
+#ifdef _WIN32
+/* This file emulates a few Win32 calls on top of POSIX; on Windows keep the
+ * emulation apart from the real ones declared by <windows.h>. */
+#define SYSTEM_INFO jit_emu_SYSTEM_INFO
+#define GetSystemInfo jit_emu_GetSystemInfo
+#define VirtualAlloc jit_emu_VirtualAlloc
+#define VirtualFree jit_emu_VirtualFree
+#define SIZE_T jit_emu_SIZE_T
+#endif
+
 #define MEMORY_DEBUG 0
 
 typedef int BOOL;
@@ -149,6 +159,40 @@ static void *mmap_anon(void *addr, size_t len, int prot, int flags, off_t offset
 	return result;
 }
 
+#if defined(JIT) && defined(__aarch64__)
+static void *jit_alloc_in_4gb(size_t size)
+{
+	void *held[8];
+	void *p = NULL;
+	int n = 0, i;
+	while (n < 8) {
+		p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+		if (p == MAP_FAILED) {
+			p = NULL;
+			break;
+		}
+		if (((uintptr_t)p >> 32) == (((uintptr_t)p + size - 1) >> 32))
+			break;
+		held[n++] = p;
+		p = NULL;
+	}
+	for (i = 0; i < n; i++)
+		munmap(held[i], size);
+	return p;
+}
+#endif
+
+#if defined(JIT) && defined(__x86_64__)
+static void *jit_low_area;
+static size_t jit_low_size;
+static void __attribute__((destructor)) jit_low_area_release(void)
+{
+	if (jit_low_area)
+		munmap(jit_low_area, jit_low_size);
+	jit_low_area = NULL;
+}
+#endif
+
 static void *VirtualAlloc(LPVOID lpAddress, int dwSize, DWORD flAllocationType, DWORD flProtect) {
 #if MEMORY_DEBUG > 0
 	write_log ("VirtualAlloc Addr: 0x%08X, Size: %zu bytes (%d MB), Type: %x, Protect: %d\n", lpAddress, dwSize, dwSize/0x100000, flAllocationType, flProtect);
@@ -156,6 +200,35 @@ static void *VirtualAlloc(LPVOID lpAddress, int dwSize, DWORD flAllocationType, 
 	void *memory = NULL;
 
 	if ((flAllocationType == MEM_COMMIT && lpAddress == NULL) || flAllocationType & MEM_RESERVE) {
+#if defined(JIT) && defined(__x86_64__)
+		/* JIT code reaches this area with a 32 bit displacement: it must start below 2GB.
+		 * VirtualFree does nothing here, so a second game loaded in the same process
+		 * (RetroArch "load content" after a game) finds the first area still mapped:
+		 * it is kept and reused, and released when the core library is unloaded. */
+		if (dwSize >= 16 * 1024 * 1024) {
+			uintptr_t hint;
+			if (jit_low_area && dwSize <= jit_low_size)
+				return jit_low_area;
+			for (hint = 0x01000000; hint < 0x40000000; hint += 0x01000000) {
+				void *low = mmap((void*)hint, dwSize, PROT_READ | PROT_WRITE,
+					MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+				if (low == (void*)hint) {
+					jit_low_area = low;
+					jit_low_size = dwSize;
+					return low;
+				}
+				if (low != MAP_FAILED)
+					munmap(low, dwSize);
+			}
+			write_log ("VirtualAlloc: no room below 2GB for %d MB, JIT direct memory will not work\n", dwSize / 0x100000);
+		}
+#endif
+#if defined(JIT) && defined(__aarch64__)
+		/* the JIT keeps only the low 32 bits of pointers into this area:
+		 * it must not cross a 4GB boundary */
+		if (dwSize >= 16 * 1024 * 1024)
+			return jit_alloc_in_4gb(dwSize);
+#endif
 		memory = malloc(dwSize);
 		if (memory == NULL)
 			write_log ("VirtualAlloc failed errno %d\n", errno);
@@ -971,25 +1044,7 @@ void unprotect_maprom (void)
 	}
 }
 
-void protect_roms (bool protect)
-{
-	if (protect) {
-		// protect only if JIT enabled, always allow unprotect
-		if (!currprefs.cachesize || currprefs.comptrustbyte || currprefs.comptrustword || currprefs.comptrustlong)
-			return;
-	}
-	struct shmid_ds *shm;
-	for (int i = 0; i < MAX_SHMID; i++) {
-		DWORD old;
-		shm = &shmids[i];
-		if (shm->mode != PAGE_READONLY)
-			continue;
-		if (!shm->attached || !shm->rosize)
-			continue;
-		if (shm->maprom < 0 && protect)
-			continue;
-	}
-}
+/* protect_roms() is already provided (as a no-op) by akiko.c under __LIBRETRO__ */
 
 int my_shmdt (const void *shmaddr)
 {
