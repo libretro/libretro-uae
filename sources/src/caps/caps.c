@@ -32,6 +32,10 @@ extern char retro_system_directory[];
 extern bool retro_message;
 extern char retro_message_msg[1024];
 char CAPSLIB_PATH[RETRO_PATH_MAX];
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <file/file_path.h>
+#endif
 #endif
 
 #ifdef _WIN32
@@ -74,7 +78,17 @@ static int load_capslib (void)
 
 #ifdef __LIBRETRO__
 #ifdef __ANDROID__
-    snprintf(CAPSLIB_PATH, RETRO_PATH_MAX, "%s%c%s", "/data/user/0/com.retroarch/cores", DIR_SEP_CHR, CAPSLIB_NAME);
+    /* Core directory, wherever the frontend loaded the core from */
+    Dl_info core_info;
+    CAPSLIB_PATH[0] = '\0';
+    if (dladdr((void*)load_capslib, &core_info) && core_info.dli_fname)
+    {
+        strlcpy(CAPSLIB_PATH, core_info.dli_fname, RETRO_PATH_MAX);
+        path_basedir(CAPSLIB_PATH);
+        strlcat(CAPSLIB_PATH, CAPSLIB_NAME, RETRO_PATH_MAX);
+    }
+    if (!path_is_valid(CAPSLIB_PATH))
+        snprintf(CAPSLIB_PATH, RETRO_PATH_MAX, "%s%c%s", "/data/user/0/com.retroarch/cores", DIR_SEP_CHR, CAPSLIB_NAME);
     if (!path_is_valid(CAPSLIB_PATH))
         snprintf(CAPSLIB_PATH, RETRO_PATH_MAX, "%s%c%s", "/data/user/0/com.retroarch.aarch64/cores", DIR_SEP_CHR, CAPSLIB_NAME);
     if (!path_is_valid(CAPSLIB_PATH))
